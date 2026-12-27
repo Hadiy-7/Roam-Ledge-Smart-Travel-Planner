@@ -1,0 +1,6 @@
+{
+  "name": "RoamLedger",
+  "description": "Smart travel and budget planner for comparing intercity buses and trains, checking live room availability and direct-call lodges, booking local Uber and Rapido rides, and finding affordable, filling meals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
