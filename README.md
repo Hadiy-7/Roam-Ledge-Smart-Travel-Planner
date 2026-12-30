@@ -1,6 +1,14 @@
+<div align="center">
 
 # 🧭 RoamLedger
 
+**Smart Travel Planner — search wide, book direct.**
+
+[![Live](https://img.shields.io/badge/live-roamledger.ai.studio-0F766E)](https://roamledger.ai.studio)
+![Live data](https://img.shields.io/badge/live%20inventory-not%20connected-F59E0B)
+![Mode](https://img.shields.io/badge/booking-official%20provider%20handoff-0B3B38)
+![Stack](https://img.shields.io/badge/React%20%2B%20Vite%20%2B%20TypeScript%20%2B%20Express-3178C6)
+![Tests](https://img.shields.io/badge/tests-41%20passing-brightgreen)
 
 An India-focused travel planner that helps you plan a trip, estimate the budget, and continue on the provider's official website to check real availability and pay.
 
