@@ -35,7 +35,7 @@ export function Header({ isDark, onToggleTheme, activeView, onNavigate, bookedCo
               RoamLedger
             </span>
             <span className="block font-body text-[12px] leading-[15px] text-light-on-surface-variant dark:text-dark-on-surface-variant whitespace-nowrap lg:hidden">
-              Smart Travel &amp; Budget Planner
+              Travel Search &amp; Budget Planner
             </span>
           </div>
         </button>

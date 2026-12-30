@@ -2,153 +2,192 @@ export type AppView = 'plan' | 'transport' | 'stays' | 'rides' | 'food' | 'booki
 
 export type PlanCategoryFilter = 'all' | 'transit' | 'stay' | 'rides' | 'food';
 
-export type BookableCategory = 'transport' | 'stay' | 'ride';
+export type AvailabilityStatus =
+  | 'Available'
+  | 'Sold out'
+  | 'Not checked'
+  | 'Stale'
+  | 'Provider unavailable';
 
-export type PaymentMethodType = 'upi' | 'card' | 'netbanking' | 'pay_later';
+export type ComfortLevel = 'budget' | 'balanced' | 'comfort';
+
+export type TransportClassPreference =
+  | 'any'
+  | 'sleeper'
+  | 'ac_3tier'
+  | 'ac_2tier'
+  | 'chair_car'
+  | 'bus_seater'
+  | 'bus_ac_sleeper';
+
+export type FoodPreference = 'any' | 'veg' | 'non_veg' | 'jain' | 'vegan';
+
+export type ProviderCategory = 'train' | 'gov_bus' | 'private_bus' | 'stay' | 'ride' | 'food';
+
+export type BudgetCategoryKey =
+  | 'outbound'
+  | 'return'
+  | 'stay'
+  | 'rides'
+  | 'meals'
+  | 'attractions'
+  | 'taxes';
+
+export interface PassengerCategories {
+  adults: number;
+  children: number;
+  seniors: number;
+}
+
+export interface BudgetAssumptions {
+  outboundEstimate: number | null;
+  returnEstimate: number | null;
+  roomNightEstimate: number | null;
+  localRidesEstimate: number | null;
+  mealsPerPersonDayEstimate: number | null;
+  attractionFeesEstimate: number | null;
+  taxesAndFeesEstimate: number | null;
+}
 
 export interface TripPlan {
   id: string;
   name: string;
   origin: string;
+  originHub: string;
   dest: string;
-  places: string;
+  destHub: string;
+  departureDate: string;
+  departureTime: string;
+  returnDate: string;
+  returnTime: string;
   travellers: number;
+  passengerCategories: PassengerCategories;
+  preferredClass: TransportClassPreference;
+  comfortLevel: ComfortLevel;
+  checkIn: string;
+  checkOut: string;
+  guests: number;
+  rooms: number;
+  places: string;
   budget: number;
+  foodPreferences: FoodPreference;
+  budgetAssumptions: BudgetAssumptions;
 }
 
-export interface TransportOption {
+export interface VerifiedContactPhone {
+  display: string;
+  href: string;
+  sourceName: string;
+  sourceUrl: string;
+  verifiedAt: string;
+}
+
+export interface LiveOffer {
   id: string;
-  mode: 'bus' | 'train';
-  name: string;
-  schedule: string;
-  price: number;
-  available: boolean;
-  availabilityLabel: string;
-  comfortLabel?: string;
-  note?: string;
-  isPrimary?: boolean;
-  actionLabel: string;
-  soldOutLabel?: string;
-  showOnPlanPreview?: boolean;
+  category: ProviderCategory;
+  providerId: string;
+  providerName: string;
+  sourceUrl: string;
+  checkedAt: string;
+  expiresAt: string;
+  fingerprint: string;
+  travelDates: string;
+  originOrProperty: string;
+  destination?: string;
+  classOrRoomType: string;
+  occupancy: string;
+  fareTotal: number;
+  taxesAndFees: number | null;
+  availabilityCountLabel?: string;
+  providerState: 'available' | 'sold_out' | 'unavailable';
+  verifiedPhone?: VerifiedContactPhone;
+  bookingUrl: string;
+  supportsPrefill: boolean;
+  manualReentryFields: string[];
 }
 
-export interface OnlineStayOption {
+export interface ProviderAdapterStatus {
+  providerId: string;
+  providerName: string;
+  category: ProviderCategory;
+  connectionState: 'not_connected' | 'connected' | 'error';
+  requiredSetup: string;
+  checkedAt: string | null;
+  status: AvailabilityStatus;
+  message: string;
+}
+
+export interface ProviderHandoff {
+  providerId: string;
+  providerName: string;
+  category: ProviderCategory;
+  actionVerb: 'Book on' | 'Check on';
+  url: string;
+  supportsPrefill: boolean;
+  prefilledFields: string[];
+  manualReentryFields: string[];
+  disclosure: string;
+  isRouteReference?: boolean;
+  routeLabel?: string;
+}
+
+export interface SelectedLiveQuote {
   id: string;
-  name: string;
-  location: string;
-  pricePerNight: number;
-  nights: number;
-  available: boolean;
-  availabilityLabel: string;
-  ratingLabel: string;
-  comfortLabel: string;
-  isPrimary?: boolean;
-  showOnPlanPreview?: boolean;
-}
-
-export interface DirectCallLodge {
-  id: string;
-  rank: number;
-  name: string;
-  details: string;
-  pricePerNight: number;
-  ratingLabel: string;
-  badgeNote: string;
-  phoneDisplay: string;
-  phoneShort: string;
-  phoneHref: string;
-  showOnPlanPreview?: boolean;
-}
-
-export interface LocalRideOption {
-  id: string;
-  provider: 'rapido' | 'uber';
-  route: string;
-  distanceMeta: string;
-  planMeta: string;
-  price: number;
-  availabilityLabel: string;
-  vehicleLabel: string;
-  altNote: string;
-  isPrimary?: boolean;
-  showOnPlanPreview?: boolean;
-}
-
-export interface FoodSpot {
-  id: string;
-  name: string;
-  location: string;
-  planLocation: string;
-  pricePerMeal: number;
-  description: string;
-  planDescription: string;
-  portionLabel: string;
-  rating: string;
-  isVeryFilling: boolean;
-  mapsQuery: string;
-  isPrimary?: boolean;
-  showOnPlanPreview?: boolean;
-}
-
-export interface DestinationCatalog {
-  label: string;
-  nights: number;
-  transports: TransportOption[];
-  onlineStays: OnlineStayOption[];
-  directCallLodges: DirectCallLodge[];
-  rides: LocalRideOption[];
-  foodSpots: FoodSpot[];
-  baseCosts: {
-    transitPerPerson: number;
-    stayPerTwo: number;
-    ridesPerThree: number;
-    foodPerPerson: number;
-  };
-}
-
-export interface TripEstimate {
-  transit: number;
-  stay: number;
-  rides: number;
-  food: number;
-  total: number;
-}
-
-export type BookingTarget =
-  | { kind: 'transport'; item: TransportOption }
-  | { kind: 'stay'; item: OnlineStayOption }
-  | { kind: 'ride'; item: LocalRideOption };
-
-export interface BookingRecord {
-  id: string;
-  itemId: string;
   planId: string;
-  kind: BookableCategory;
-  title: string;
-  subtitle: string;
-  fromLocation: string;
-  toLocation?: string;
-  dateLabel: string;
-  scheduleLabel: string;
-  quantityLabel: string;
-  selectedSeats?: string[];
-  checkIn?: string;
-  checkOut?: string;
-  nights?: number;
-  rooms?: number;
-  guests?: number;
-  pickupTiming?: string;
-  passengerName: string;
-  contactPhone: string;
-  contactEmail: string;
-  baseAmount: number;
-  taxesAndFees: number;
-  totalAmount: number;
-  paymentMethod: PaymentMethodType;
-  paymentSummary: string;
-  referenceCode: string;
-  bookedAt: string;
-  providerUrl?: string;
-  providerLabel?: string;
-  status: 'confirmed';
+  fingerprint: string;
+  category: Exclude<BudgetCategoryKey, 'attractions'>;
+  providerName: string;
+  itemLabel: string;
+  amount: number;
+  taxesAndFees: number | null;
+  checkedAt: string;
+  expiresAt: string;
+  sourceUrl: string;
+}
+
+export interface ManualBookingNote {
+  id: string;
+  planId: string;
+  category: ProviderCategory;
+  providerName: string;
+  itemLabel: string;
+  status: 'not_booked' | 'self_recorded';
+  referenceCode?: string;
+  recordedAt?: string;
+  quotedAmount?: number | null;
+  notes?: string;
+}
+
+export interface ProviderReport {
+  id: string;
+  planId: string;
+  providerName: string;
+  itemLabel: string;
+  reason: 'wrong_price' | 'unavailable' | 'broken_link' | 'wrong_details' | 'other';
+  details: string;
+  createdAt: string;
+  status: 'saved_locally';
+}
+
+export interface BudgetLineItem {
+  key: BudgetCategoryKey;
+  label: string;
+  amount: number | null;
+  source: 'live_quote' | 'user_estimate' | 'missing';
+  detail: string;
+}
+
+export interface BudgetSummary {
+  nights: number;
+  travelDays: number;
+  lines: BudgetLineItem[];
+  liveQuotesTotal: number;
+  userEstimatesTotal: number;
+  plannedTotal: number;
+  missingCategories: string[];
+  hasOnlyPartialData: boolean;
+  budgetTarget: number;
+  difference: number;
+  percentUsed: number;
+  isOverBudget: boolean;
 }

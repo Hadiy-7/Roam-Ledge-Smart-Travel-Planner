@@ -1,16 +1,34 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bookmark, Check, Minus, Pencil, Plus, Trash2, Users } from 'lucide-react';
-import { formatINR } from '../data/tripData';
-import type { SyncState } from '../hooks/useSyncTimer';
-import type { TripEstimate, TripPlan } from '../types/travel';
-import { SyncBar } from './SyncBar';
+import { Bookmark, Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  COMFORT_LABELS,
+  EMPTY_BUDGET_ASSUMPTIONS,
+  FOOD_PREFERENCE_LABELS,
+  formatINR,
+  formatShortDate,
+  getDefaultDates,
+  parsePlacesList,
+  TRANSPORT_CLASS_LABELS,
+} from '../data/tripData';
+import type {
+  BudgetAssumptions,
+  BudgetSummary,
+  ComfortLevel,
+  FoodPreference,
+  TransportClassPreference,
+  TripPlan,
+} from '../types/travel';
+import { BudgetBreakdownCard } from './BudgetBreakdownCard';
+import { LastCheckedBar } from './LastCheckedBar';
 import { PlaceAutocomplete } from './PlaceAutocomplete';
 
 interface TripSetupPanelProps {
   plans: TripPlan[];
   activePlan: TripPlan;
-  estimate: TripEstimate;
-  sync: SyncState;
+  budgetSummary: BudgetSummary;
+  lastCheckedAt: string | null;
+  isChecking: boolean;
+  onRefreshCheck: () => void;
   onSelectPlan: (id: string) => void;
   onSavePlan: () => void;
   onCreatePlan: (data: Omit<TripPlan, 'id' | 'name'>) => void;
@@ -22,8 +40,10 @@ interface TripSetupPanelProps {
 export function TripSetupPanel({
   plans,
   activePlan,
-  estimate,
-  sync,
+  budgetSummary,
+  lastCheckedAt,
+  isChecking,
+  onRefreshCheck,
   onSelectPlan,
   onSavePlan,
   onCreatePlan,
@@ -38,28 +58,54 @@ export function TripSetupPanel({
   const [justSaved, setJustSaved] = useState(false);
 
   const [originDraft, setOriginDraft] = useState(activePlan.origin);
+  const [originHubDraft, setOriginHubDraft] = useState(activePlan.originHub);
   const [destDraft, setDestDraft] = useState(activePlan.dest);
+  const [destHubDraft, setDestHubDraft] = useState(activePlan.destHub);
+  const [depDateDraft, setDepDateDraft] = useState(activePlan.departureDate);
+  const [depTimeDraft, setDepTimeDraft] = useState(activePlan.departureTime);
+  const [retDateDraft, setRetDateDraft] = useState(activePlan.returnDate);
+  const [retTimeDraft, setRetTimeDraft] = useState(activePlan.returnTime);
+  const [adultsDraft, setAdultsDraft] = useState(activePlan.passengerCategories.adults);
+  const [childrenDraft, setChildrenDraft] = useState(activePlan.passengerCategories.children);
+  const [seniorsDraft, setSeniorsDraft] = useState(activePlan.passengerCategories.seniors);
+  const [classDraft, setClassDraft] = useState<TransportClassPreference>(activePlan.preferredClass);
+  const [comfortDraft, setComfortDraft] = useState<ComfortLevel>(activePlan.comfortLevel);
+  const [checkInDraft, setCheckInDraft] = useState(activePlan.checkIn);
+  const [checkOutDraft, setCheckOutDraft] = useState(activePlan.checkOut);
+  const [guestsDraft, setGuestsDraft] = useState(activePlan.guests);
+  const [roomsDraft, setRoomsDraft] = useState(activePlan.rooms);
   const [placesDraft, setPlacesDraft] = useState(activePlan.places);
-  const [travellersDraft, setTravellersDraft] = useState(String(activePlan.travellers));
+  const [foodDraft, setFoodDraft] = useState<FoodPreference>(activePlan.foodPreferences);
+
+  const syncDraftFromPlan = (plan: TripPlan) => {
+    setOriginDraft(plan.origin);
+    setOriginHubDraft(plan.originHub);
+    setDestDraft(plan.dest);
+    setDestHubDraft(plan.destHub);
+    setDepDateDraft(plan.departureDate);
+    setDepTimeDraft(plan.departureTime);
+    setRetDateDraft(plan.returnDate);
+    setRetTimeDraft(plan.returnTime);
+    setAdultsDraft(plan.passengerCategories.adults);
+    setChildrenDraft(plan.passengerCategories.children);
+    setSeniorsDraft(plan.passengerCategories.seniors);
+    setClassDraft(plan.preferredClass);
+    setComfortDraft(plan.comfortLevel);
+    setCheckInDraft(plan.checkIn);
+    setCheckOutDraft(plan.checkOut);
+    setGuestsDraft(plan.guests);
+    setRoomsDraft(plan.rooms);
+    setPlacesDraft(plan.places);
+    setFoodDraft(plan.foodPreferences);
+  };
 
   useEffect(() => {
     if (!isCreatingNew) {
-      setOriginDraft(activePlan.origin);
-      setDestDraft(activePlan.dest);
-      setPlacesDraft(activePlan.places);
-      setTravellersDraft(String(activePlan.travellers));
+      syncDraftFromPlan(activePlan);
     }
   }, [activePlan, isCreatingNew]);
 
-  const placeChips = activePlan.places
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  const budgetVal = activePlan.budget || 0;
-  const diff = budgetVal - estimate.total;
-  const pct = budgetVal > 0 ? Math.round((estimate.total / budgetVal) * 100) : 0;
-  const isOverBudget = diff < 0;
+  const placeChips = parsePlacesList(activePlan.places);
 
   const handleSaveClick = () => {
     onSavePlan();
@@ -68,12 +114,28 @@ export function TripSetupPanel({
   };
 
   const handleNewPlanClick = () => {
+    const defaults = getDefaultDates();
     setIsCreatingNew(true);
     setIsEditing(true);
     setOriginDraft('');
+    setOriginHubDraft('');
     setDestDraft('');
+    setDestHubDraft('');
+    setDepDateDraft(defaults.departureDate);
+    setDepTimeDraft('21:00');
+    setRetDateDraft(defaults.returnDate);
+    setRetTimeDraft('20:00');
+    setAdultsDraft(1);
+    setChildrenDraft(0);
+    setSeniorsDraft(0);
+    setClassDraft('any');
+    setComfortDraft('balanced');
+    setCheckInDraft(defaults.checkIn);
+    setCheckOutDraft(defaults.checkOut);
+    setGuestsDraft(1);
+    setRoomsDraft(1);
     setPlacesDraft('');
-    setTravellersDraft('1');
+    setFoodDraft('any');
   };
 
   const handleToggleEdit = () => {
@@ -82,52 +144,61 @@ export function TripSetupPanel({
       return;
     }
     setIsCreatingNew(false);
-    setOriginDraft(activePlan.origin);
-    setDestDraft(activePlan.dest);
-    setPlacesDraft(activePlan.places);
-    setTravellersDraft(String(activePlan.travellers));
+    syncDraftFromPlan(activePlan);
     setIsEditing(true);
   };
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const originVal = originDraft.trim() || 'Bengaluru';
-    const destVal = destDraft.trim() || 'New Destination';
-    const placesVal = placesDraft.trim() || 'City Center';
-    const travellersVal = Math.max(1, Math.min(20, parseInt(travellersDraft, 10) || 1));
+    const o = originDraft.trim() || activePlan.origin || 'Origin';
+    const d = destDraft.trim() || activePlan.dest || 'Destination';
+    const safeRet = retDateDraft >= depDateDraft ? retDateDraft : depDateDraft;
+    const safeOut = checkOutDraft >= checkInDraft ? checkOutDraft : checkInDraft;
+    const adults = Math.max(1, Math.min(15, adultsDraft));
+    const children = Math.max(0, Math.min(10, childrenDraft));
+    const seniors = Math.max(0, Math.min(10, seniorsDraft));
+    const totalTravellers = Math.max(1, adults + children + seniors);
+
+    const payload: Omit<TripPlan, 'id' | 'name'> = {
+      origin: o,
+      originHub: originHubDraft.trim(),
+      dest: d,
+      destHub: destHubDraft.trim(),
+      departureDate: depDateDraft,
+      departureTime: depTimeDraft,
+      returnDate: safeRet,
+      returnTime: retTimeDraft,
+      travellers: totalTravellers,
+      passengerCategories: { adults, children, seniors },
+      preferredClass: classDraft,
+      comfortLevel: comfortDraft,
+      checkIn: checkInDraft,
+      checkOut: safeOut,
+      guests: Math.max(1, Math.min(20, guestsDraft)),
+      rooms: Math.max(1, Math.min(10, roomsDraft)),
+      places: placesDraft.trim(),
+      budget: activePlan.budget,
+      foodPreferences: foodDraft,
+      budgetAssumptions: isCreatingNew ? { ...EMPTY_BUDGET_ASSUMPTIONS } : activePlan.budgetAssumptions,
+    };
 
     if (isCreatingNew) {
-      onCreatePlan({
-        origin: originVal,
-        dest: destVal,
-        places: placesVal,
-        travellers: travellersVal,
-        budget: activePlan.budget || 6500,
-      });
+      onCreatePlan(payload);
       setIsCreatingNew(false);
     } else {
-      onUpdatePlan(activePlan.id, {
-        origin: originVal,
-        dest: destVal,
-        places: placesVal,
-        travellers: travellersVal,
-      });
+      onUpdatePlan(activePlan.id, payload);
     }
     setIsEditing(false);
   };
 
-  const handleRenameStart = (plan: TripPlan) => {
-    setRenamingId(plan.id);
-    setRenameDraft(plan.name || `${plan.dest} Trip`);
+  const handleUpdateAssumptions = (patch: Partial<BudgetAssumptions>) => {
+    onUpdatePlan(activePlan.id, {
+      budgetAssumptions: { ...activePlan.budgetAssumptions, ...patch },
+    });
   };
 
-  const handleRenameSubmit = (e: FormEvent, plan: TripPlan) => {
-    e.preventDefault();
-    onUpdatePlan(plan.id, {
-      name: renameDraft.trim() || `${plan.dest} Trip`,
-    });
-    setRenamingId(null);
-  };
+  const inputClass =
+    'w-full rounded px-2 py-1.5 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-[12px] focus:outline-none focus:border-light-primary dark:focus:border-dark-primary';
 
   return (
     <div className="flex flex-col gap-4">
@@ -137,37 +208,36 @@ export function TripSetupPanel({
         className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id="saved-plans-heading"
-            className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
-          >
-            Saved Plans{' '}
-            <span className="font-mono text-[12px] font-medium tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              ({plans.length})
-            </span>
-          </h2>
+          <div>
+            <h2
+              id="saved-plans-heading"
+              className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+            >
+              Saved Plans{' '}
+              <span className="font-mono text-[12px] font-medium tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                ({plans.length})
+              </span>
+            </h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Saved on this device
+            </p>
+          </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleSaveClick}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-120 whitespace-nowrap min-h-[32px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-label font-semibold min-h-[32px]"
             >
-              {justSaved ? (
-                <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <Bookmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              )}
-              <span className="font-label text-[12px] font-semibold">
-                {justSaved ? 'Saved ✓' : 'Save Plan'}
-              </span>
+              {justSaved ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />}
+              <span>{justSaved ? 'Saved' : 'Save'}</span>
             </button>
             <button
               type="button"
               onClick={handleNewPlanClick}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors duration-120 whitespace-nowrap min-h-[32px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-label font-semibold min-h-[32px]"
             >
-              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="font-label text-[12px] font-semibold">New Plan</span>
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>New Plan</span>
             </button>
           </div>
         </div>
@@ -175,7 +245,6 @@ export function TripSetupPanel({
         <ul aria-label="All saved trip plans" className="flex flex-col gap-2">
           {plans.map((plan) => {
             const isActive = plan.id === activePlan.id;
-
             if (renamingId === plan.id) {
               return (
                 <li
@@ -183,8 +252,12 @@ export function TripSetupPanel({
                   className="p-2 rounded bg-light-secondary-container dark:bg-dark-secondary-container border border-light-primary dark:border-dark-primary"
                 >
                   <form
-                    onSubmit={(e) => handleRenameSubmit(e, plan)}
-                    className="flex items-center gap-1.5 w-full"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      onUpdatePlan(plan.id, { name: renameDraft.trim() || `${plan.dest} Trip` });
+                      setRenamingId(null);
+                    }}
+                    className="flex items-center gap-1.5"
                   >
                     <input
                       type="text"
@@ -192,18 +265,18 @@ export function TripSetupPanel({
                       onChange={(e) => setRenameDraft(e.target.value)}
                       aria-label="Plan name"
                       autoFocus
-                      className="flex-1 min-w-0 rounded px-2 py-1 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary text-light-on-surface dark:text-dark-on-surface font-body text-[12px] focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
+                      className="flex-1 min-w-0 rounded px-2 py-1 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary font-body text-[12px]"
                     />
                     <button
                       type="submit"
-                      className="shrink-0 px-2.5 py-1 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[12px] font-semibold"
+                      className="px-2.5 py-1 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[12px] font-semibold"
                     >
                       Save
                     </button>
                     <button
                       type="button"
                       onClick={() => setRenamingId(null)}
-                      className="shrink-0 px-2 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-[12px] font-semibold"
+                      className="px-2 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container-high font-label text-[12px] font-semibold"
                     >
                       Cancel
                     </button>
@@ -215,10 +288,10 @@ export function TripSetupPanel({
             return (
               <li
                 key={plan.id}
-                className={`flex items-center justify-between gap-2 p-2.5 rounded border transition-colors duration-120 ${
+                className={`flex items-center justify-between gap-2 p-2.5 rounded border ${
                   isActive
                     ? 'bg-light-secondary-container dark:bg-dark-secondary-container border-light-primary dark:border-dark-primary'
-                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
                 }`}
               >
                 <button
@@ -228,39 +301,24 @@ export function TripSetupPanel({
                     setIsCreatingNew(false);
                     setIsEditing(false);
                   }}
-                  className="flex-1 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
+                  className="flex-1 min-w-0 text-left rounded"
                 >
-                  <span
-                    className={`block font-title text-[15px] leading-[20px] font-semibold truncate ${
-                      isActive
-                        ? 'text-light-on-secondary-container dark:text-dark-on-secondary-container'
-                        : 'text-light-on-surface dark:text-dark-on-surface'
-                    }`}
-                  >
+                  <span className="block font-title text-[14px] leading-[19px] font-semibold truncate text-light-on-surface dark:text-dark-on-surface">
                     {plan.name || `${plan.dest} Trip`}
                   </span>
-                  <span
-                    className={`block font-body text-[12px] leading-[16px] truncate tabular-nums ${
-                      isActive
-                        ? 'text-light-on-secondary-container/90 dark:text-dark-on-secondary-container/90'
-                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                    }`}
-                  >
+                  <span className="block font-body text-[11px] leading-[15px] truncate tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {plan.origin} → {plan.dest} · {plan.travellers}T · {formatINR(plan.budget)}
                   </span>
                 </button>
-
                 <div className="flex items-center gap-1 shrink-0">
-                  {isActive ? (
-                    <span className="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary border border-light-primary dark:border-dark-primary font-label text-[11px] font-semibold">
-                      Active
-                    </span>
-                  ) : null}
                   <button
                     type="button"
-                    onClick={() => handleRenameStart(plan)}
+                    onClick={() => {
+                      setRenamingId(plan.id);
+                      setRenameDraft(plan.name || `${plan.dest} Trip`);
+                    }}
                     aria-label={`Rename ${plan.name || plan.dest}`}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
+                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant"
                   >
                     <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -268,7 +326,7 @@ export function TripSetupPanel({
                     type="button"
                     onClick={() => onDeletePlan(plan.id)}
                     aria-label={`Delete ${plan.name || plan.dest}`}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error dark:focus-visible:ring-dark-error"
+                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -279,267 +337,248 @@ export function TripSetupPanel({
         </ul>
       </section>
 
-      {/* Trip Details & Budget Card */}
+      {/* Trip Search Inputs Card */}
       <section
-        id="budget-section"
         aria-labelledby="trip-setup-heading"
-        className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3.5"
+        className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3"
       >
         <div className="flex items-center justify-between gap-2">
           <h2
             id="trip-setup-heading"
             className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
           >
-            {isCreatingNew ? 'New Trip Details' : 'Trip Details'}
+            {isCreatingNew ? 'New Trip Search' : 'Trip Search Inputs'}
           </h2>
           <button
             type="button"
             onClick={handleToggleEdit}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors min-h-[30px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[12px] font-semibold min-h-[30px]"
           >
             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="font-label text-[12px] font-semibold">
-              {isEditing ? 'Close' : 'Edit Trip'}
-            </span>
+            <span>{isEditing ? 'Close' : 'Edit'}</span>
           </button>
         </div>
 
         {!isEditing ? (
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5 text-[12px]">
             <div className="grid grid-cols-2 gap-2">
               <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                <span className="block font-label text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span className="block text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   From
                 </span>
-                <span className="block font-title text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
                   {activePlan.origin}
+                  {activePlan.originHub ? ` (${activePlan.originHub})` : ''}
                 </span>
               </div>
               <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                <span className="block font-label text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span className="block text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   To
                 </span>
-                <span className="block font-title text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
                   {activePlan.dest}
+                  {activePlan.destHub ? ` (${activePlan.destHub})` : ''}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Users className="w-4 h-4 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Travellers
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
+                <span className="block text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Travel dates
+                </span>
+                <span className="block font-mono text-[11px] leading-[16px] font-medium tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                  Dep: {formatShortDate(activePlan.departureDate)}
+                </span>
+                <span className="block font-mono text-[11px] leading-[16px] font-medium tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                  Ret: {formatShortDate(activePlan.returnDate)}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  aria-label="Decrease travellers"
-                  disabled={activePlan.travellers <= 1}
-                  onClick={() =>
-                    onUpdatePlan(activePlan.id, {
-                      travellers: Math.max(1, activePlan.travellers - 1),
-                    })
-                  }
-                  className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
-                >
-                  <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-                <span className="font-mono text-[14px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface min-w-[24px] text-center">
-                  {activePlan.travellers}
+              <div className="p-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
+                <span className="block text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Stay ({budgetSummary.nights} night{budgetSummary.nights === 1 ? '' : 's'})
                 </span>
-                <button
-                  type="button"
-                  aria-label="Increase travellers"
-                  disabled={activePlan.travellers >= 20}
-                  onClick={() =>
-                    onUpdatePlan(activePlan.id, {
-                      travellers: Math.min(20, activePlan.travellers + 1),
-                    })
-                  }
-                  className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
+                <span className="block font-mono text-[11px] font-medium tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                  {activePlan.guests} guest{activePlan.guests === 1 ? '' : 's'} · {activePlan.rooms} room{activePlan.rooms === 1 ? '' : 's'}
+                </span>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant pt-0.5">
-              <span className="font-label font-semibold">Places:</span>
-              {placeChips.map((place, index) => (
-                <span key={`${place}-${index}`} className="inline-flex items-center gap-1.5">
-                  <span className="text-light-on-surface dark:text-dark-on-surface font-medium">
-                    {place}
-                  </span>
-                  {index < placeChips.length - 1 ? <span aria-hidden="true">·</span> : null}
-                </span>
-              ))}
-            </div>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+              <div>
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Passengers</dt>
+                <dd className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  {activePlan.passengerCategories.adults}A
+                  {activePlan.passengerCategories.children > 0 ? `, ${activePlan.passengerCategories.children}C` : ''}
+                  {activePlan.passengerCategories.seniors > 0 ? `, ${activePlan.passengerCategories.seniors}S` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Class / Comfort</dt>
+                <dd className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  {TRANSPORT_CLASS_LABELS[activePlan.preferredClass]} · {COMFORT_LABELS[activePlan.comfortLevel]}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Food pref.</dt>
+                <dd className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  {FOOD_PREFERENCE_LABELS[activePlan.foodPreferences]}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Places</dt>
+                <dd className="font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                  {placeChips.length > 0 ? placeChips.join(', ') : 'None added'}
+                </dd>
+              </div>
+            </dl>
           </div>
         ) : (
-          <form onSubmit={handleFormSubmit} className="flex flex-col gap-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <PlaceAutocomplete
-                label="Starting Point"
-                value={originDraft}
-                onChange={setOriginDraft}
-                placeholder="Search starting city..."
-                excludeName={destDraft}
-              />
-              <PlaceAutocomplete
-                label="Destination"
-                value={destDraft}
-                onChange={setDestDraft}
-                onSelectPlace={(place) => {
-                  if (place.highlights && (isCreatingNew || !placesDraft.trim())) {
-                    setPlacesDraft(place.highlights);
-                  }
-                }}
-                placeholder="Search destination..."
-                excludeName={originDraft}
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <label className="col-span-2 flex flex-col gap-1">
-                <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Places to Visit
-                </span>
-                <input
-                  type="text"
-                  value={placesDraft}
-                  onChange={(e) => setPlacesDraft(e.target.value)}
-                  placeholder="Beach, Old Town, Museum"
-                  className="w-full rounded px-2.5 py-1.5 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-[14px] focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
-                />
+          <form onSubmit={handleFormSubmit} className="flex flex-col gap-2.5">
+            <PlaceAutocomplete
+              label="Starting Point"
+              value={originDraft}
+              onChange={setOriginDraft}
+              excludeName={destDraft}
+            />
+            <input
+              type="text"
+              aria-label="Origin station or airport"
+              value={originHubDraft}
+              onChange={(e) => setOriginHubDraft(e.target.value)}
+              placeholder="Origin station / airport (optional)"
+              className={inputClass}
+            />
+            <PlaceAutocomplete
+              label="Destination"
+              value={destDraft}
+              onChange={setDestDraft}
+              onSelectPlace={(place) => {
+                if (place.highlights && (isCreatingNew || !placesDraft.trim())) {
+                  setPlacesDraft(place.highlights);
+                }
+              }}
+              excludeName={originDraft}
+            />
+            <input
+              type="text"
+              aria-label="Destination station or airport"
+              value={destHubDraft}
+              onChange={(e) => setDestHubDraft(e.target.value)}
+              placeholder="Destination station / airport (optional)"
+              className={inputClass}
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Departure Date</span>
+                <input type="date" value={depDateDraft} onChange={(e) => setDepDateDraft(e.target.value)} className={inputClass} />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Travellers
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={travellersDraft}
-                  onChange={(e) => setTravellersDraft(e.target.value)}
-                  className="w-full rounded px-2.5 py-1.5 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-mono text-[14px] tabular-nums focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
-                />
+                <span className="font-label text-[11px] font-semibold">Dep. Time</span>
+                <input type="time" value={depTimeDraft} onChange={(e) => setDepTimeDraft(e.target.value)} className={inputClass} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Return Date</span>
+                <input type="date" min={depDateDraft} value={retDateDraft} onChange={(e) => setRetDateDraft(e.target.value)} className={inputClass} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Ret. Time</span>
+                <input type="time" value={retTimeDraft} onChange={(e) => setRetTimeDraft(e.target.value)} className={inputClass} />
               </label>
             </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Adults</span>
+                <input type="number" min={1} max={15} value={adultsDraft} onChange={(e) => setAdultsDraft(parseInt(e.target.value, 10) || 1)} className={inputClass} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Children</span>
+                <input type="number" min={0} max={10} value={childrenDraft} onChange={(e) => setChildrenDraft(parseInt(e.target.value, 10) || 0)} className={inputClass} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Seniors</span>
+                <input type="number" min={0} max={10} value={seniorsDraft} onChange={(e) => setSeniorsDraft(parseInt(e.target.value, 10) || 0)} className={inputClass} />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Class</span>
+                <select value={classDraft} onChange={(e) => setClassDraft(e.target.value as TransportClassPreference)} className={inputClass}>
+                  {(Object.keys(TRANSPORT_CLASS_LABELS) as TransportClassPreference[]).map((k) => (
+                    <option key={k} value={k}>{TRANSPORT_CLASS_LABELS[k]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Comfort</span>
+                <select value={comfortDraft} onChange={(e) => setComfortDraft(e.target.value as ComfortLevel)} className={inputClass}>
+                  {(Object.keys(COMFORT_LABELS) as ComfortLevel[]).map((k) => (
+                    <option key={k} value={k}>{COMFORT_LABELS[k]}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Check-in</span>
+                <input type="date" value={checkInDraft} onChange={(e) => setCheckInDraft(e.target.value)} className={inputClass} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Check-out</span>
+                <input type="date" min={checkInDraft} value={checkOutDraft} onChange={(e) => setCheckOutDraft(e.target.value)} className={inputClass} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Guests</span>
+                <input type="number" min={1} max={20} value={guestsDraft} onChange={(e) => setGuestsDraft(parseInt(e.target.value, 10) || 1)} className={inputClass} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] font-semibold">Rooms</span>
+                <input type="number" min={1} max={10} value={roomsDraft} onChange={(e) => setRoomsDraft(parseInt(e.target.value, 10) || 1)} className={inputClass} />
+              </label>
+            </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] font-semibold">Places to visit</span>
+              <input type="text" value={placesDraft} onChange={(e) => setPlacesDraft(e.target.value)} placeholder="Comma-separated stops" className={inputClass} />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] font-semibold">Food preferences</span>
+              <select value={foodDraft} onChange={(e) => setFoodDraft(e.target.value as FoodPreference)} className={inputClass}>
+                {(Object.keys(FOOD_PREFERENCE_LABELS) as FoodPreference[]).map((k) => (
+                  <option key={k} value={k}>{FOOD_PREFERENCE_LABELS[k]}</option>
+                ))}
+              </select>
+            </label>
+
             <button
               type="submit"
-              className="w-full py-2 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors font-label text-[14px] font-semibold min-h-[40px]"
+              className="w-full py-2 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[13px] font-semibold min-h-[38px]"
             >
-              {isCreatingNew ? 'Create Trip Plan' : 'Update Trip Plan'}
+              {isCreatingNew ? 'Create Trip Plan' : 'Update Search Inputs'}
             </button>
           </form>
         )}
 
-        {/* Total Budget Input & Estimate Meter */}
-        <div className="pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <label htmlFor="budget-input" className="flex flex-col">
-              <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                Your Total Budget
-              </span>
-              <span className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Est. trip cost:{' '}
-                <strong className="font-mono text-[12px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                  {formatINR(estimate.total)}
-                </strong>
-              </span>
-            </label>
-            <div className="flex items-center gap-1">
-              <span className="font-mono text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                ₹
-              </span>
-              <input
-                ref={budgetInputRef}
-                id="budget-input"
-                type="number"
-                min={1000}
-                step={100}
-                value={activePlan.budget}
-                onChange={(e) =>
-                  onUpdatePlan(activePlan.id, {
-                    budget: Math.max(0, parseInt(e.target.value, 10) || 0),
-                  })
-                }
-                aria-label="Your total budget in rupees"
-                className="w-24 rounded px-2.5 py-1.5 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-right font-mono text-[14px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
-              />
-            </div>
-          </div>
-
-          <div
-            className={`flex flex-col gap-1.5 px-2.5 py-2 rounded ${
-              isOverBudget
-                ? 'bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container'
-                : 'bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-[12px] font-semibold tabular-nums">
-                {isOverBudget
-                  ? `${formatINR(Math.abs(diff))} over your ${formatINR(budgetVal)} budget`
-                  : `${formatINR(diff)} under your ${formatINR(budgetVal)} budget`}
-              </span>
-              <span className="font-mono text-[12px] font-semibold tabular-nums shrink-0">
-                {pct}% used
-              </span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-200 ${
-                  isOverBudget
-                    ? 'bg-light-error dark:bg-dark-error'
-                    : 'bg-light-primary dark:bg-dark-primary'
-                }`}
-                style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
-              />
-            </div>
-          </div>
-
-          {/* 4-way Estimate Breakdown */}
-          <div className="grid grid-cols-4 gap-1.5 text-center">
-            <div className="p-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-              <span className="block font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Transit
-              </span>
-              <span className="block font-mono text-[12px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface mt-0.5">
-                {formatINR(estimate.transit)}
-              </span>
-            </div>
-            <div className="p-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-              <span className="block font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Stay
-              </span>
-              <span className="block font-mono text-[12px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface mt-0.5">
-                {formatINR(estimate.stay)}
-              </span>
-            </div>
-            <div className="p-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-              <span className="block font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Rides
-              </span>
-              <span className="block font-mono text-[12px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface mt-0.5">
-                {formatINR(estimate.rides)}
-              </span>
-            </div>
-            <div className="p-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-              <span className="block font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Food
-              </span>
-              <span className="block font-mono text-[12px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface mt-0.5">
-                {formatINR(estimate.food)}
-              </span>
-            </div>
-          </div>
-
-          <SyncBar sync={sync} />
-        </div>
+        <LastCheckedBar
+          lastCheckedAt={lastCheckedAt}
+          isChecking={isChecking}
+          onRefresh={onRefreshCheck}
+          compact
+        />
       </section>
+
+      <BudgetBreakdownCard
+        summary={budgetSummary}
+        assumptions={activePlan.budgetAssumptions}
+        budgetInputRef={budgetInputRef}
+        onUpdateBudgetTarget={(budget) => onUpdatePlan(activePlan.id, { budget })}
+        onUpdateAssumptions={handleUpdateAssumptions}
+      />
     </div>
   );
 }

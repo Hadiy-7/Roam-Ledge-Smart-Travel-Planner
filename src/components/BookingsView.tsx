@@ -1,270 +1,222 @@
-import { ArrowLeft, ArrowRight, Bus, Car, Download, Hotel, MapPin, Ticket, Trash2, Utensils } from 'lucide-react';
-import { formatINR } from '../data/tripData';
-import type { AppView, BookingRecord, DestinationCatalog, TripPlan } from '../types/travel';
-import { downloadReceipt } from '../utils/booking';
+import { BookmarkCheck, Flag, Pencil, Trash2 } from 'lucide-react';
+import { formatINR, formatTimestamp } from '../data/tripData';
+import type {
+  ManualBookingNote,
+  ProviderAdapterStatus,
+  ProviderReport,
+  TripPlan,
+} from '../types/travel';
+import { StatusBadge } from './StatusBadge';
 
 interface BookingsViewProps {
   activePlan: TripPlan;
-  catalog: DestinationCatalog;
-  bookingRecords: BookingRecord[];
-  savedFoodIds: string[];
-  onViewTicket: (record: BookingRecord) => void;
-  onCancelBooking: (recordId: string, title: string) => void;
-  onToggleSaveFood: (id: string, label: string) => void;
-  onNavigate: (view: AppView) => void;
+  manualNotes: ManualBookingNote[];
+  reports: ProviderReport[];
+  adapterStatuses: ProviderAdapterStatus[];
+  onEditNote: (note: ManualBookingNote) => void;
+  onDeleteNote: (noteId: string) => void;
+  onDeleteReport: (reportId: string) => void;
+  onNavigate: (view: 'plan' | 'transport' | 'stays' | 'rides' | 'food') => void;
 }
 
 export function BookingsView({
   activePlan,
-  catalog,
-  bookingRecords,
-  savedFoodIds,
-  onViewTicket,
-  onCancelBooking,
-  onToggleSaveFood,
+  manualNotes,
+  reports,
+  adapterStatuses,
+  onEditNote,
+  onDeleteNote,
+  onDeleteReport,
   onNavigate,
 }: BookingsViewProps) {
-  const planRecords = bookingRecords.filter((r) => r.planId === activePlan.id);
-  const bookedTransports = planRecords.filter((r) => r.kind === 'transport');
-  const bookedStays = planRecords.filter((r) => r.kind === 'stay');
-  const bookedRides = planRecords.filter((r) => r.kind === 'ride');
-  const savedFoods = catalog.foodSpots.filter((f) => savedFoodIds.includes(f.id));
+  const planNotes = manualNotes.filter((n) => n.planId === activePlan.id);
+  const planReports = reports.filter((r) => r.planId === activePlan.id);
 
-  const transportTotal = bookedTransports.reduce((sum, r) => sum + r.totalAmount, 0);
-  const staysTotal = bookedStays.reduce((sum, r) => sum + r.totalAmount, 0);
-  const ridesTotal = bookedRides.reduce((sum, r) => sum + r.totalAmount, 0);
-  const foodTotal = savedFoods.reduce((sum, f) => sum + f.pricePerMeal * activePlan.travellers, 0);
-  const grandTotal = transportTotal + staysTotal + ridesTotal + foodTotal;
-  const remaining = activePlan.budget - grandTotal;
-  const totalCount = planRecords.length + savedFoods.length;
+  return (
+    <div className="flex flex-col gap-5 max-w-3xl mx-auto">
+      <div>
+        <h1 className="font-headline text-[20px] lg:text-[24px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+          Booking Tracker &amp; Sources
+        </h1>
+        <p className="font-body text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+          RoamLedger does not process payments or confirm bookings. Items remain &ldquo;Not
+          booked&rdquo; until you complete booking on the official provider and record your
+          reference below. Saved on this device.
+        </p>
+      </div>
 
-  const renderRecordList = (title: string, total: number, items: BookingRecord[]) => {
-    if (items.length === 0) return null;
-    return (
-      <section className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-headline text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-            {title}
-          </h3>
-          <span className="font-mono text-[13px] font-semibold tabular-nums text-light-primary dark:text-dark-primary">
-            {formatINR(total)}
-          </span>
-        </div>
-        <ul className="flex flex-col gap-2.5">
-          {items.map((record) => (
-            <li
-              key={record.id}
-              className="p-3 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                    {record.title}
-                  </p>
+      {/* Self-recorded references */}
+      <section aria-labelledby="recorded-refs-heading" className="flex flex-col gap-2.5">
+        <h2
+          id="recorded-refs-heading"
+          className="font-headline text-[16px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+        >
+          Self-Recorded Booking References ({planNotes.length})
+        </h2>
+
+        {planNotes.length === 0 ? (
+          <div className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-2">
+            <p className="font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+              Status: Not booked
+            </p>
+            <p className="font-body text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              No external booking references recorded for {activePlan.name} yet. After booking on an
+              official provider site, select &ldquo;Record booking ref&rdquo; to track it here.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigate('transport')}
+                className="px-3 py-1.5 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[12px] font-semibold"
+              >
+                Open Bus &amp; Train
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('stays')}
+                className="px-3 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-[12px] font-semibold"
+              >
+                Open Stays
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-2.5">
+            {planNotes.map((note) => (
+              <li
+                key={note.id}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3.5 flex flex-col gap-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <BookmarkCheck
+                      className="w-4 h-4 mt-0.5 text-light-primary dark:text-dark-primary shrink-0"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                        {note.itemLabel}
+                      </span>
+                      <span className="block font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Ref: {note.referenceCode || '—'}
+                        {typeof note.quotedAmount === 'number'
+                          ? ` · ${formatINR(note.quotedAmount)}`
+                          : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onEditNote(note)}
+                      aria-label={`Edit reference for ${note.itemLabel}`}
+                      className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant"
+                    >
+                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteNote(note.id)}
+                      aria-label={`Remove reference for ${note.itemLabel}`}
+                      className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+                {note.notes ? (
                   <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {record.dateLabel} · {record.quantityLabel}
+                    {note.notes}
                   </p>
-                  <p className="font-mono text-[11px] text-light-primary dark:text-dark-primary mt-0.5 tabular-nums">
-                    Ref {record.referenceCode}
-                    {record.selectedSeats?.length ? ` · Seats: ${record.selectedSeats.join(', ')}` : ''}
-                  </p>
-                </div>
-                <span className="shrink-0 font-mono text-[13px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                  {formatINR(record.totalAmount)}
-                </span>
-              </div>
+                ) : null}
+                <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Self-recorded on {formatTimestamp(note.recordedAt || null)} · Saved on this device ·
+                  Not verified by RoamLedger
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/70 dark:border-dark-outline-variant/70">
-                <span className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate max-w-[60%]">
-                  {record.paymentSummary}
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onViewTicket(record)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-[11px] font-semibold"
-                  >
-                    <Ticket className="w-3 h-3" aria-hidden="true" />
-                    <span>View</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadReceipt(record)}
-                    aria-label={`Download ticket for ${record.title}`}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onCancelBooking(record.id, record.title)}
-                    aria-label={`Cancel ${record.title}`}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+      {/* Reported Issues */}
+      <section aria-labelledby="reports-heading" className="flex flex-col gap-2.5">
+        <h2
+          id="reports-heading"
+          className="font-headline text-[16px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+        >
+          Reported Incorrect Results ({planReports.length})
+        </h2>
+
+        {planReports.length === 0 ? (
+          <p className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3.5 font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            No issues reported yet. Use &ldquo;Report incorrect result&rdquo; on any provider card
+            if a link, fare, or availability detail looks wrong.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {planReports.map((report) => (
+              <li
+                key={report.id}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3 flex items-start justify-between gap-2"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <Flag
+                    className="w-3.5 h-3.5 mt-0.5 text-warning dark:text-dark-tertiary shrink-0"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <span className="block font-title text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                      {report.itemLabel} · {report.reason.replace('_', ' ')}
+                    </span>
+                    {report.details ? (
+                      <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {report.details}
+                      </p>
+                    ) : null}
+                    <span className="block font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                      Saved on this device · {formatTimestamp(report.createdAt)}
+                    </span>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => onDeleteReport(report.id)}
+                  aria-label="Delete report"
+                  className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Authorized Provider Connection Status */}
+      <section aria-labelledby="provider-adapters-heading" className="flex flex-col gap-2.5">
+        <h2
+          id="provider-adapters-heading"
+          className="font-headline text-[16px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+        >
+          Authorized Live API Integrations
+        </h2>
+        <ul className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
+          {adapterStatuses.map((adapter) => (
+            <li key={adapter.providerId} className="p-3 flex flex-col gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-title text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  {adapter.providerName}
+                </span>
+                <StatusBadge status={adapter.status} />
               </div>
+              <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {adapter.requiredSetup}
+              </p>
             </li>
           ))}
         </ul>
       </section>
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-5">
-      {/* Summary Header Card */}
-      <section className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 lg:p-5 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('plan')}
-            className="inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline font-label text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Trip Plan</span>
-          </button>
-          <span className="font-mono text-[12px] font-medium tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {activePlan.travellers}T · {activePlan.dest}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-              Your Bookings &amp; Saved Spots
-            </h2>
-            <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-              Confirmed tickets, rooms, local rides, and saved meal stops for {activePlan.name}.
-            </p>
-          </div>
-          <div className="text-right">
-            <span className="block font-label text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Committed Total
-            </span>
-            <span className="font-mono text-[20px] font-semibold tabular-nums text-light-primary dark:text-dark-primary">
-              {formatINR(grandTotal)}
-            </span>
-          </div>
-        </div>
-
-        <div
-          className={`flex items-center justify-between gap-2 px-3 py-2 rounded font-label text-[12px] font-semibold tabular-nums ${
-            remaining < 0
-              ? 'bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container'
-              : 'bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container'
-          }`}
-        >
-          <span>
-            {remaining < 0
-              ? `${formatINR(Math.abs(remaining))} over your ${formatINR(activePlan.budget)} budget`
-              : `${formatINR(remaining)} remaining in your ${formatINR(activePlan.budget)} budget`}
-          </span>
-          <span className="font-mono">{totalCount} items</span>
-        </div>
-      </section>
-
-      {/* Quick Directory Links */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        {[
-          { id: 'transport' as const, label: 'Bus & Train', count: bookedTransports.length, Icon: Bus },
-          { id: 'stays' as const, label: 'Stays', count: bookedStays.length, Icon: Hotel },
-          { id: 'rides' as const, label: 'Local Rides', count: bookedRides.length, Icon: Car },
-          { id: 'food' as const, label: 'Saved Food', count: savedFoods.length, Icon: Utensils },
-        ].map(({ id, label, count, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onNavigate(id)}
-            className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3 flex items-center justify-between gap-2 text-left hover:border-light-primary dark:hover:border-dark-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-light-primary dark:text-dark-primary">
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="font-label text-[12px] font-semibold truncate">{label}</span>
-              </div>
-              <span className="block font-mono text-[12px] tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
-                {count} selected
-              </span>
-            </div>
-            <ArrowRight className="w-3.5 h-3.5 text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true" />
-          </button>
-        ))}
-      </div>
-
-      {totalCount === 0 ? (
-        <section className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-6 text-center flex flex-col items-center gap-3">
-          <p className="font-title text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-            No bookings saved for {activePlan.dest} yet
-          </p>
-          <p className="font-body text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-md">
-            Tap any Book button on Bus &amp; Train, Stays, or Local Rides to choose seats, dates, and complete checkout.
-          </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('plan')}
-            className="px-4 py-2 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[13px] font-semibold"
-          >
-            Browse Trip Options
-          </button>
-        </section>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {renderRecordList('Intercity Tickets', transportTotal, bookedTransports)}
-          {renderRecordList('Reserved Stays', staysTotal, bookedStays)}
-          {renderRecordList('Local Rides', ridesTotal, bookedRides)}
-
-          {savedFoods.length > 0 ? (
-            <section className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h3 className="font-headline text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Saved Meal Stops
-                </h3>
-                <span className="font-mono text-[13px] font-semibold tabular-nums text-light-primary dark:text-dark-primary">
-                  {formatINR(foodTotal)}
-                </span>
-              </div>
-              <ul className="flex flex-col gap-2">
-                {savedFoods.map((spot) => (
-                  <li
-                    key={spot.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                        {spot.name}
-                      </p>
-                      <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                        {spot.portionLabel} · {formatINR(spot.pricePerMeal)}/meal
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(spot.mapsQuery)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Open ${spot.name} in Maps`}
-                        className="w-8 h-8 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant"
-                      >
-                        <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => onToggleSaveFood(spot.id, spot.name)}
-                        aria-label={`Remove ${spot.name}`}
-                        className="w-8 h-8 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </div>
-      )}
     </div>
   );
 }

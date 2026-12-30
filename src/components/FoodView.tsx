@@ -1,113 +1,86 @@
-import { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
-import { formatINR } from '../data/tripData';
-import type { SyncState } from '../hooks/useSyncTimer';
-import type { DestinationCatalog, TripEstimate } from '../types/travel';
-import { FoodCard } from './BookingCards';
-import { FilterTabs, type FilterTabItem } from './FilterTabs';
-import { SyncBar } from './SyncBar';
-
-type FoodFilter = 'all' | 'very-filling' | 'under130';
+import { useMemo } from 'react';
+import { ArrowLeft, Info } from 'lucide-react';
+import { FOOD_PREFERENCE_LABELS } from '../data/tripData';
+import type { AvailabilityStatus, ProviderHandoff, TripPlan } from '../types/travel';
+import { buildFoodHandoffs } from '../utils/providers';
+import { LastCheckedBar } from './LastCheckedBar';
+import { ProviderHandoffCard } from './ProviderHandoffCard';
 
 interface FoodViewProps {
-  catalog: DestinationCatalog;
-  estimate: TripEstimate;
-  sync: SyncState;
-  savedFoodIds: string[];
-  onToggleSaveFood: (id: string, label: string) => void;
+  activePlan: TripPlan;
+  providerStatus: AvailabilityStatus;
+  lastCheckedAt: string | null;
+  isChecking: boolean;
+  onRefreshCheck: () => void;
+  onRecordReference: (handoff: ProviderHandoff) => void;
+  onReportIssue: (providerName: string, itemLabel: string) => void;
+  onProviderOpened: (providerName: string) => void;
   onBack: () => void;
 }
 
 export function FoodView({
-  catalog,
-  estimate,
-  sync,
-  savedFoodIds,
-  onToggleSaveFood,
+  activePlan,
+  providerStatus,
+  lastCheckedAt,
+  isChecking,
+  onRefreshCheck,
+  onRecordReference,
+  onReportIssue,
+  onProviderOpened,
   onBack,
 }: FoodViewProps) {
-  const [filter, setFilter] = useState<FoodFilter>('all');
-
-  const tabs: FilterTabItem<FoodFilter>[] = [
-    { id: 'all', label: `All Spots (${catalog.foodSpots.length})` },
-    { id: 'very-filling', label: 'Very Filling' },
-    { id: 'under130', label: 'Under ₹130' },
-  ];
-
-  const filtered = catalog.foodSpots.filter((spot) => {
-    if (filter === 'very-filling') return spot.isVeryFilling;
-    if (filter === 'under130') return spot.pricePerMeal <= 130;
-    return true;
-  });
+  const handoffs = useMemo(() => buildFoodHandoffs(activePlan), [activePlan]);
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Page Context Card */}
-      <section
-        aria-labelledby="food-finder-heading"
-        className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 lg:p-5 flex flex-col gap-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline font-label text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Trip Plan</span>
-          </button>
-          <span className="font-mono text-[12px] font-medium tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Food Est: {formatINR(estimate.food)}
-          </span>
-        </div>
-
+    <div className="flex flex-col gap-4 max-w-3xl mx-auto">
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back to Trip Plan"
+          className="w-9 h-9 inline-flex items-center justify-center rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shrink-0"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+        </button>
         <div>
-          <h2
-            id="food-finder-heading"
-            className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface"
-          >
-            Affordable &amp; Filling Food
-          </h2>
-          <p className="font-body text-[12px] leading-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-            Nearby restaurants checked for low expense and whether portions are actually enough for a full meal.
+          <h1 className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+            Affordable Food in {activePlan.dest}
+          </h1>
+          <p className="font-body text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Preference: {FOOD_PREFERENCE_LABELS[activePlan.foodPreferences]} · Direct official map
+            search links
           </p>
         </div>
+      </div>
 
-        <SyncBar sync={sync} />
-      </section>
-
-      <FilterTabs
-        ariaLabel="Filter affordable restaurants"
-        items={tabs}
-        activeId={filter}
-        onChange={setFilter}
+      <LastCheckedBar
+        lastCheckedAt={lastCheckedAt}
+        isChecking={isChecking}
+        onRefresh={onRefreshCheck}
       />
 
-      <section aria-labelledby="food-list-heading" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="food-list-heading"
-            className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
-          >
-            Checked Near Your Stops
-          </h3>
-          <span className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Portion &amp; Value
-          </span>
-        </div>
+      <div className="flex items-start gap-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-3 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <Info className="w-4 h-4 mt-0.5 shrink-0 text-light-primary dark:text-dark-primary" aria-hidden="true" />
+        <p className="leading-[18px]">
+          RoamLedger does not fabricate restaurant names, ratings, or meal prices. Enter your daily
+          meal estimate in Budget &amp; Estimates and verify real places and menus directly on
+          Google Maps.
+        </p>
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filtered.map((spot) => (
-            <FoodCard
-              key={spot.id}
-              item={spot}
-              variant="full"
-              isSaved={savedFoodIds.includes(spot.id)}
-              onToggleSave={(id) => onToggleSaveFood(id, spot.name)}
-            />
-          ))}
-        </div>
-      </section>
+      <div className="flex flex-col gap-3">
+        {handoffs.map((handoff, idx) => (
+          <ProviderHandoffCard
+            key={`${handoff.providerId}-${idx}`}
+            handoff={handoff}
+            status={providerStatus}
+            lastCheckedAt={lastCheckedAt}
+            onRecordReference={onRecordReference}
+            onReportIssue={onReportIssue}
+            onProviderOpened={onProviderOpened}
+          />
+        ))}
+      </div>
     </div>
   );
 }

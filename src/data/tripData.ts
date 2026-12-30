@@ -1,869 +1,146 @@
-import type { DestinationCatalog, TripEstimate, TripPlan } from '../types/travel';
+import type {
+  BudgetAssumptions,
+  ComfortLevel,
+  FoodPreference,
+  TransportClassPreference,
+  TripPlan,
+} from '../types/travel';
 
 export const DEFAULT_PLANS: TripPlan[] = [];
 
-export const PONDICHERRY_CATALOG: DestinationCatalog = {
-  label: 'Pondicherry',
-  nights: 2,
-  baseCosts: {
-    transitPerPerson: 1280,
-    stayPerTwo: 2400,
-    ridesPerThree: 640,
-    foodPerPerson: 1520,
-  },
-  transports: [
-    {
-      id: 'pondy-bus-ksrtc',
-      mode: 'bus',
-      name: 'KSRTC Airavat Club Class',
-      schedule: '10:30 PM → 05:45 AM · 7h 15m',
-      price: 640,
-      available: true,
-      availabilityLabel: 'Available · 6 Seats',
-      comfortLabel: 'High Comfort · AC Sleeper',
-      note: 'Best comfort-to-fare pick',
-      isPrimary: true,
-      actionLabel: 'Book Bus ₹640',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-train-16573',
-      mode: 'train',
-      name: '16573 YPR–Puducherry Exp',
-      schedule: '08:45 PM → 06:10 AM · 9h 25m',
-      price: 495,
-      available: true,
-      availabilityLabel: 'Available · 14 SL / 4 3A',
-      comfortLabel: 'Balanced · 3AC Berth',
-      note: 'Lowest overnight fare',
-      actionLabel: 'Book Train ₹495',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-train-12864',
-      mode: 'train',
-      name: '12864 Pondy SF Express',
-      schedule: '05:15 AM → 01:30 PM · 8h 15m',
-      price: 380,
-      available: true,
-      availabilityLabel: 'Available · 22 2S / 8 CC',
-      comfortLabel: 'Basic · Chair Car',
-      note: 'Cheapest daytime option',
-      actionLabel: 'Book Train ₹380',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'pondy-bus-tnstc',
-      mode: 'bus',
-      name: 'TNSTC Ultra Deluxe',
-      schedule: '11:15 PM → 06:30 AM · 7h 15m',
-      price: 420,
-      available: false,
-      availabilityLabel: 'Not Available · Sold Out',
-      actionLabel: 'Sold Out',
-      soldOutLabel: 'Sold Out',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-bus-greenline',
-      mode: 'bus',
-      name: 'GreenLine Volvo Multi-Axle',
-      schedule: '09:00 PM → 04:15 AM · 7h 15m',
-      price: 890,
-      available: false,
-      availabilityLabel: 'Not Available · Waitlist',
-      actionLabel: 'Unavailable',
-      soldOutLabel: 'Unavailable',
-      showOnPlanPreview: false,
-    },
-  ],
-  onlineStays: [
-    {
-      id: 'pondy-stay-seabreeze',
-      name: 'Sea Breeze Residency',
-      location: 'White Town · 300m to Promenade Beach',
-      pricePerNight: 1200,
-      nights: 2,
-      available: true,
-      availabilityLabel: '2 AC Rooms Available',
-      ratingLabel: '4.4★ Comfort',
-      comfortLabel: 'Wi-Fi',
-      isPrimary: true,
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-stay-promenade',
-      name: 'Promenade Corner Suites',
-      location: 'Goubert Ave · 150m to Beach',
-      pricePerNight: 1450,
-      nights: 2,
-      available: true,
-      availabilityLabel: '1 Room Left',
-      ratingLabel: '4.6★ Comfort',
-      comfortLabel: 'Breakfast',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'pondy-stay-heritage',
-      name: 'Heritage Courtyard Stay',
-      location: 'Mission St · 4.2★ Comfort',
-      pricePerNight: 1050,
-      nights: 2,
-      available: false,
-      availabilityLabel: 'No Rooms Available',
-      ratingLabel: '4.2★ Comfort',
-      comfortLabel: 'Non-AC',
-      showOnPlanPreview: false,
-    },
-  ],
-  directCallLodges: [
-    {
-      id: 'pondy-call-ananda',
-      rank: 1,
-      name: 'Ananda Budget Lodge',
-      details: '600m from Bus Stand · Clean Linen · Fan/AC',
-      pricePerNight: 750,
-      ratingLabel: '4.0★',
-      badgeNote: 'Most Affordable',
-      phoneDisplay: '+91 94431 77821',
-      phoneShort: '94431 77821',
-      phoneHref: 'tel:+919443177821',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-call-coromandel',
-      rank: 2,
-      name: 'Coromandel Backpacker Rooms',
-      details: '400m to Beach · Private Room & Locker',
-      pricePerNight: 850,
-      ratingLabel: '4.1★',
-      badgeNote: 'Budget Comfort',
-      phoneDisplay: '+91 97890 33412',
-      phoneShort: '97890 33412',
-      phoneHref: 'tel:+919789033412',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'pondy-call-auro',
-      rank: 3,
-      name: 'Auro Heritage Guest House',
-      details: 'Near White Town · AC Room & Courtyard',
-      pricePerNight: 950,
-      ratingLabel: '4.3★',
-      badgeNote: 'Best Value',
-      phoneDisplay: '+91 98423 44190',
-      phoneShort: '98423 44190',
-      phoneHref: 'tel:+919842344190',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-call-shanti',
-      rank: 4,
-      name: 'Villa Shanti Inn',
-      details: 'Quiet Heritage Lane · AC & Hot Water',
-      pricePerNight: 1100,
-      ratingLabel: '4.5★',
-      badgeNote: 'High Comfort',
-      phoneDisplay: '+91 98940 61205',
-      phoneShort: '98940 61205',
-      phoneHref: 'tel:+919894061205',
-      showOnPlanPreview: true,
-    },
-  ],
-  rides: [
-    {
-      id: 'pondy-ride-arrival',
-      provider: 'rapido',
-      route: 'Bus Stand → White Town Stay',
-      distanceMeta: '2.1 km · Arrival transfer · 4 mins away',
-      planMeta: 'Rapido Bike · 4 mins away · Solo Low-Cost',
-      price: 65,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Rapido Bike · Solo Low-Cost',
-      altNote: 'Uber Auto alt: ₹110',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-ride-auroville',
-      provider: 'uber',
-      route: 'White Town → Auroville',
-      distanceMeta: '14 km · Sightseeing hop · 6 mins away',
-      planMeta: 'Uber Go AC · 6 mins away · High Comfort',
-      price: 320,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Uber Go AC · High Comfort',
-      altNote: 'Best for 25-min highway ride',
-      isPrimary: true,
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-ride-beach',
-      provider: 'rapido',
-      route: 'Auroville → Promenade Beach',
-      distanceMeta: '12 km · Evening stop · 5 mins away',
-      planMeta: 'Rapido Auto · 5 mins away · Balanced',
-      price: 180,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Rapido Auto · Balanced',
-      altNote: 'Uber Go alt: ₹260',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-ride-return',
-      provider: 'rapido',
-      route: 'Promenade Beach → Bus Stand',
-      distanceMeta: '2.5 km · Departure transfer · 3 mins away',
-      planMeta: 'Rapido Bike · 3 mins away · Quick Return',
-      price: 75,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Rapido Bike · Quick Return',
-      altNote: 'Total 4-hop estimate: ₹640',
-      showOnPlanPreview: false,
-    },
-  ],
-  foodSpots: [
-    {
-      id: 'pondy-food-lakshmi',
-      name: 'Sri Lakshmi Mess',
-      location: 'White Town · 300m from stay',
-      planLocation: 'White Town · 300m from stay',
-      pricePerMeal: 120,
-      description:
-        'Unlimited South Indian thali with rice, sambar, rasam & curd. Easily enough for a full meal at low expense.',
-      planDescription:
-        'Unlimited South Indian thali with rice, sambar, rasam & curd. Easily enough for a full meal at low expense.',
-      portionLabel: 'Very Filling',
-      rating: '4.5★',
-      isVeryFilling: true,
-      mapsQuery: 'Sri Lakshmi Mess White Town Pondicherry',
-      isPrimary: true,
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-food-banana',
-      name: 'Pondy Banana Leaf Meals',
-      location: 'Mission St · 500m from White Town',
-      planLocation: 'Mission St · 500m from White Town',
-      pricePerMeal: 110,
-      description:
-        'Full rice plate with 2 curries, poriyal & buttermilk. Lowest-cost dinner that still leaves you completely full.',
-      planDescription:
-        'Full rice plate with 2 curries, poriyal & buttermilk. Lowest-cost dinner that still leaves you completely full.',
-      portionLabel: 'Very Filling',
-      rating: '4.4★',
-      isVeryFilling: true,
-      mapsQuery: 'Pondy Banana Leaf Meals Mission Street Pondicherry',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'pondy-food-solar',
-      name: 'Auroville Solar Kitchen',
-      location: 'Auroville · 450m from Visitor Center',
-      planLocation: 'Near Auroville Visitor Center',
-      pricePerMeal: 160,
-      description:
-        'Generous wholesome plate with rice, dal, sabzi & fresh salad. High nutrition and filling portion for one.',
-      planDescription:
-        'Generous wholesome plate with rice, dal, sabzi & salad. High nutrition and filling portion for one.',
-      portionLabel: 'Filling Portion',
-      rating: '4.6★',
-      isVeryFilling: false,
-      mapsQuery: 'Auroville Solar Kitchen Pondicherry',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'pondy-food-surguru',
-      name: 'Surguru Spot',
-      location: 'Promenade Rd · 200m to Beach',
-      planLocation: 'Near Promenade Beach',
-      pricePerMeal: 140,
-      description:
-        'Mini tiffin combo (2 idlis, masala dosa, pongal & filter coffee). Hearty breakfast or dinner without overspending.',
-      planDescription:
-        'Mini tiffin combo (2 idlis, masala dosa, pongal & coffee). Hearty breakfast or dinner without overspending.',
-      portionLabel: 'Hearty Combo',
-      rating: '4.3★',
-      isVeryFilling: false,
-      mapsQuery: 'Surguru Spot Promenade Road Pondicherry',
-      showOnPlanPreview: true,
-    },
-  ],
+export const EMPTY_BUDGET_ASSUMPTIONS: BudgetAssumptions = {
+  outboundEstimate: null,
+  returnEstimate: null,
+  roomNightEstimate: null,
+  localRidesEstimate: null,
+  mealsPerPersonDayEstimate: null,
+  attractionFeesEstimate: null,
+  taxesAndFeesEstimate: null,
 };
 
-export const MYSURU_CATALOG: DestinationCatalog = {
-  label: 'Mysuru',
-  nights: 2,
-  baseCosts: {
-    transitPerPerson: 780,
-    stayPerTwo: 2200,
-    ridesPerThree: 540,
-    foodPerPerson: 1180,
-  },
-  transports: [
-    {
-      id: 'mys-train-shatabdi',
-      mode: 'train',
-      name: '12007 Chennai–Mysuru Shatabdi',
-      schedule: '11:00 AM → 01:00 PM · 2h 00m',
-      price: 545,
-      available: true,
-      availabilityLabel: 'Available · 18 CC',
-      comfortLabel: 'High Comfort · AC Chair Car',
-      note: 'Fastest rail link to Mysuru',
-      isPrimary: true,
-      actionLabel: 'Book Train ₹545',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-bus-ksrtc',
-      mode: 'bus',
-      name: 'KSRTC FlyBus Non-Stop AC',
-      schedule: '06:30 AM → 09:45 AM · 3h 15m',
-      price: 390,
-      available: true,
-      availabilityLabel: 'Available · 9 Seats',
-      comfortLabel: 'Balanced · AC Seater',
-      note: 'Direct highway comfort',
-      actionLabel: 'Book Bus ₹390',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-train-tippu',
-      mode: 'train',
-      name: '12614 Tippu Superfast Exp',
-      schedule: '03:00 PM → 05:30 PM · 2h 30m',
-      price: 110,
-      available: true,
-      availabilityLabel: 'Available · 40 2S',
-      comfortLabel: 'Basic · Express Chair',
-      note: 'Lowest afternoon fare',
-      actionLabel: 'Book Train ₹110',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'mys-bus-rajahamsa',
-      mode: 'bus',
-      name: 'KSRTC Rajahamsa Executive',
-      schedule: '08:00 AM → 11:30 AM · 3h 30m',
-      price: 280,
-      available: false,
-      availabilityLabel: 'Not Available · Sold Out',
-      actionLabel: 'Sold Out',
-      soldOutLabel: 'Sold Out',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-bus-volvo',
-      mode: 'bus',
-      name: 'Seabird AC Semi-Sleeper',
-      schedule: '09:30 PM → 12:45 AM · 3h 15m',
-      price: 620,
-      available: false,
-      availabilityLabel: 'Not Available · Waitlist',
-      actionLabel: 'Unavailable',
-      soldOutLabel: 'Unavailable',
-      showOnPlanPreview: false,
-    },
-  ],
-  onlineStays: [
-    {
-      id: 'mys-stay-palace',
-      name: 'Palace View Residency',
-      location: 'Agrahara · 600m to Mysore Palace',
-      pricePerNight: 1100,
-      nights: 2,
-      available: true,
-      availabilityLabel: '3 AC Rooms Available',
-      ratingLabel: '4.4★ Comfort',
-      comfortLabel: 'Wi-Fi',
-      isPrimary: true,
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-stay-devaraja',
-      name: 'Devaraja Heritage Inn',
-      location: 'Sayyaji Rao Rd · 500m to Market',
-      pricePerNight: 1350,
-      nights: 2,
-      available: true,
-      availabilityLabel: '1 Room Left',
-      ratingLabel: '4.5★ Comfort',
-      comfortLabel: 'Breakfast',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'mys-stay-chamundi',
-      name: 'Chamundi Courtyard Stay',
-      location: 'Nazarbad · 4.2★ Comfort',
-      pricePerNight: 950,
-      nights: 2,
-      available: false,
-      availabilityLabel: 'No Rooms Available',
-      ratingLabel: '4.2★ Comfort',
-      comfortLabel: 'Non-AC',
-      showOnPlanPreview: false,
-    },
-  ],
-  directCallLodges: [
-    {
-      id: 'mys-call-nandi',
-      rank: 1,
-      name: 'Nandi Comfort Lodge',
-      details: '450m from Suburban Bus Stand · Clean Linen',
-      pricePerNight: 650,
-      ratingLabel: '4.0★',
-      badgeNote: 'Most Affordable',
-      phoneDisplay: '+91 82124 33910',
-      phoneShort: '82124 33910',
-      phoneHref: 'tel:+918212433910',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-call-kaveri',
-      rank: 2,
-      name: 'Kaveri Traveller Rooms',
-      details: 'Near Railway Station · Private Room & Locker',
-      pricePerNight: 780,
-      ratingLabel: '4.2★',
-      badgeNote: 'Budget Comfort',
-      phoneDisplay: '+91 98451 22890',
-      phoneShort: '98451 22890',
-      phoneHref: 'tel:+919845122890',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'mys-call-royal',
-      rank: 3,
-      name: 'Royal Banyan Guest House',
-      details: 'Vontikoppal · AC Room & Quiet Lane',
-      pricePerNight: 920,
-      ratingLabel: '4.4★',
-      badgeNote: 'Best Value',
-      phoneDisplay: '+91 99002 74518',
-      phoneShort: '99002 74518',
-      phoneHref: 'tel:+919900274518',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-call-garden',
-      rank: 4,
-      name: 'Gokulam Garden Inn',
-      details: 'Gokulam 2nd Stage · AC & Hot Water',
-      pricePerNight: 1050,
-      ratingLabel: '4.5★',
-      badgeNote: 'High Comfort',
-      phoneDisplay: '+91 97400 81234',
-      phoneShort: '97400 81234',
-      phoneHref: 'tel:+919740081234',
-      showOnPlanPreview: true,
-    },
-  ],
-  rides: [
-    {
-      id: 'mys-ride-station',
-      provider: 'rapido',
-      route: 'Railway Station → Palace Stay',
-      distanceMeta: '2.4 km · Arrival transfer · 3 mins away',
-      planMeta: 'Rapido Auto · 3 mins away · Quick Arrival',
-      price: 55,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Rapido Auto · Quick Arrival',
-      altNote: 'Uber Go alt: ₹95',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-ride-chamundi',
-      provider: 'uber',
-      route: 'Mysore Palace → Chamundi Hills',
-      distanceMeta: '13 km · Hilltop climb · 5 mins away',
-      planMeta: 'Uber Go AC · 5 mins away · High Comfort',
-      price: 265,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Uber Go AC · High Comfort',
-      altNote: 'Best for steep temple road',
-      isPrimary: true,
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-ride-brindavan',
-      provider: 'rapido',
-      route: 'Mysore Palace → Brindavan Gardens',
-      distanceMeta: '19 km · Evening trip · 6 mins away',
-      planMeta: 'Rapido Auto · 6 mins away · Balanced',
-      price: 165,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Rapido Auto · Balanced',
-      altNote: 'Uber Go alt: ₹295',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-ride-return',
-      provider: 'rapido',
-      route: 'Stay → Suburban Bus Stand',
-      distanceMeta: '2.0 km · Departure transfer · 4 mins away',
-      planMeta: 'Rapido Bike · 4 mins away · Solo Low-Cost',
-      price: 55,
-      availabilityLabel: 'Available Now',
-      vehicleLabel: 'Rapido Bike · Solo Low-Cost',
-      altNote: 'Total 4-hop estimate: ₹540',
-      showOnPlanPreview: false,
-    },
-  ],
-  foodSpots: [
-    {
-      id: 'mys-food-mylari',
-      name: 'Original Vinayaka Mylari',
-      location: 'Nazarbad · 800m from Palace',
-      planLocation: 'Nazarbad · 800m from Palace',
-      pricePerMeal: 95,
-      description:
-        'Soft butter masala dosas with coconut chutney and sagu. Filling heritage breakfast at minimal expense.',
-      planDescription:
-        'Soft butter masala dosas with coconut chutney and sagu. Filling heritage breakfast at minimal expense.',
-      portionLabel: 'Very Filling',
-      rating: '4.6★',
-      isVeryFilling: true,
-      mapsQuery: 'Original Vinayaka Mylari Nazarbad Mysuru',
-      isPrimary: true,
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-food-siddhartha',
-      name: 'RR Mess Banana Leaf Meals',
-      location: 'Gandhi Square · 400m to Palace',
-      planLocation: 'Gandhi Square · 400m to Palace',
-      pricePerMeal: 115,
-      description:
-        'Unlimited Mysore-style thali with ragi mudde, saaru, palya, papad & curd. Full hearty lunch for travellers.',
-      planDescription:
-        'Unlimited Mysore-style thali with ragi mudde, saaru, palya, papad & curd. Full hearty lunch for travellers.',
-      portionLabel: 'Very Filling',
-      rating: '4.5★',
-      isVeryFilling: true,
-      mapsQuery: 'RR Mess Gandhi Square Mysuru',
-      showOnPlanPreview: false,
-    },
-    {
-      id: 'mys-food-mahesh',
-      name: 'Mahesh Prasad Tiffin Room',
-      location: 'Ballal Circle · 1.2 km from Stay',
-      planLocation: 'Ballal Circle · 1.2 km from Stay',
-      pricePerMeal: 125,
-      description:
-        'Ghee roast dosa, idli vada dip & strong filter coffee. Generous portions loved by locals all day.',
-      planDescription:
-        'Ghee roast dosa, idli vada dip & strong filter coffee. Generous portions loved by locals all day.',
-      portionLabel: 'Filling Portion',
-      rating: '4.4★',
-      isVeryFilling: true,
-      mapsQuery: 'Mahesh Prasad Ballal Circle Mysuru',
-      showOnPlanPreview: true,
-    },
-    {
-      id: 'mys-food-greenleaf',
-      name: 'Dasaprakash Family Dining',
-      location: 'Gandhi Square · Central Mysuru',
-      planLocation: 'Gandhi Square · Central Mysuru',
-      pricePerMeal: 155,
-      description:
-        'Classic South Indian mini-meals platter with pulao, raita, sambar rice & dessert cup.',
-      planDescription:
-        'Classic South Indian mini-meals platter with pulao, raita, sambar rice & dessert cup.',
-      portionLabel: 'Hearty Combo',
-      rating: '4.3★',
-      isVeryFilling: false,
-      mapsQuery: 'Dasaprakash Gandhi Square Mysuru',
-      showOnPlanPreview: true,
-    },
-  ],
+export const TRANSPORT_CLASS_LABELS: Record<TransportClassPreference, string> = {
+  any: 'Any class',
+  sleeper: 'Train Sleeper (SL)',
+  ac_3tier: 'Train AC 3-Tier (3A)',
+  ac_2tier: 'Train AC 2-Tier (2A)',
+  chair_car: 'Train Chair Car (CC / 2S)',
+  bus_seater: 'Bus Seater (Non-AC / AC)',
+  bus_ac_sleeper: 'Bus AC Sleeper',
 };
 
-function buildCustomCatalog(plan: TripPlan): DestinationCatalog {
-  const dest = plan.dest.trim() || 'Destination';
-  const origin = plan.origin.trim() || 'Origin';
-  const slug = `${origin}-${dest}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const placeList = plan.places
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const p1 = placeList[0] || `${dest} Center`;
-  const p2 = placeList[1] || `${dest} Old Town`;
-  const p3 = placeList[2] || `${dest} Viewpoint`;
+export const COMFORT_LABELS: Record<ComfortLevel, string> = {
+  budget: 'Budget / Basic',
+  balanced: 'Balanced',
+  comfort: 'High Comfort',
+};
 
+export const FOOD_PREFERENCE_LABELS: Record<FoodPreference, string> = {
+  any: 'No preference',
+  veg: 'Vegetarian',
+  non_veg: 'Non-vegetarian',
+  jain: 'Jain',
+  vegan: 'Vegan',
+};
+
+export function getDefaultDates(offsetStartDays = 7, nights = 2): {
+  departureDate: string;
+  returnDate: string;
+  checkIn: string;
+  checkOut: string;
+} {
+  const start = new Date();
+  start.setDate(start.getDate() + offsetStartDays);
+  const end = new Date(start);
+  end.setDate(end.getDate() + Math.max(1, nights));
+  const fmt = (d: Date) => d.toISOString().slice(0, 10);
+  const dep = fmt(start);
+  const ret = fmt(end);
   return {
-    label: dest,
-    nights: 2,
-    baseCosts: {
-      transitPerPerson: 1280,
-      stayPerTwo: 2400,
-      ridesPerThree: 640,
-      foodPerPerson: 1520,
-    },
-    transports: [
-      {
-        id: `${slug}-bus-1`,
-        mode: 'bus',
-        name: `State Express AC Sleeper`,
-        schedule: '10:30 PM → 06:00 AM · 7h 30m',
-        price: 640,
-        available: true,
-        availabilityLabel: 'Available · 8 Seats',
-        comfortLabel: 'High Comfort · AC Sleeper',
-        note: `Direct ${origin} to ${dest} service`,
-        isPrimary: true,
-        actionLabel: 'Book Bus ₹640',
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-train-1`,
-        mode: 'train',
-        name: `${origin.slice(0, 3).toUpperCase()}–${dest.slice(0, 3).toUpperCase()} Overnight Exp`,
-        schedule: '09:00 PM → 06:15 AM · 9h 15m',
-        price: 495,
-        available: true,
-        availabilityLabel: 'Available · 12 SL / 5 3A',
-        comfortLabel: 'Balanced · 3AC Berth',
-        note: 'Lowest overnight fare',
-        actionLabel: 'Book Train ₹495',
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-train-2`,
-        mode: 'train',
-        name: `${dest} Day Intercity SF`,
-        schedule: '06:00 AM → 01:15 PM · 7h 15m',
-        price: 380,
-        available: true,
-        availabilityLabel: 'Available · 19 CC',
-        comfortLabel: 'Basic · Chair Car',
-        note: 'Cheapest daytime option',
-        actionLabel: 'Book Train ₹380',
-        showOnPlanPreview: false,
-      },
-      {
-        id: `${slug}-bus-2`,
-        mode: 'bus',
-        name: 'Deluxe Non-AC Seater',
-        schedule: '11:15 PM → 06:45 AM · 7h 30m',
-        price: 420,
-        available: false,
-        availabilityLabel: 'Not Available · Sold Out',
-        actionLabel: 'Sold Out',
-        soldOutLabel: 'Sold Out',
-        showOnPlanPreview: true,
-      },
-    ],
-    onlineStays: [
-      {
-        id: `${slug}-stay-1`,
-        name: `${dest} Central Residency`,
-        location: `Near ${p1} · 400m walk`,
-        pricePerNight: 1200,
-        nights: 2,
-        available: true,
-        availabilityLabel: '2 AC Rooms Available',
-        ratingLabel: '4.4★ Comfort',
-        comfortLabel: 'Wi-Fi',
-        isPrimary: true,
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-stay-2`,
-        name: `${p2} Corner Suites`,
-        location: `${p2} · Central Access`,
-        pricePerNight: 1450,
-        nights: 2,
-        available: true,
-        availabilityLabel: '1 Room Left',
-        ratingLabel: '4.5★ Comfort',
-        comfortLabel: 'Breakfast',
-        showOnPlanPreview: false,
-      },
-      {
-        id: `${slug}-stay-3`,
-        name: `${dest} Courtyard Inn`,
-        location: `Main Road · 4.1★ Comfort`,
-        pricePerNight: 1050,
-        nights: 2,
-        available: false,
-        availabilityLabel: 'No Rooms Available',
-        ratingLabel: '4.1★ Comfort',
-        comfortLabel: 'Non-AC',
-        showOnPlanPreview: false,
-      },
-    ],
-    directCallLodges: [
-      {
-        id: `${slug}-call-1`,
-        rank: 1,
-        name: `${dest} Budget Lodge`,
-        details: '500m from Bus Stand · Clean Linen · Fan/AC',
-        pricePerNight: 750,
-        ratingLabel: '4.0★',
-        badgeNote: 'Most Affordable',
-        phoneDisplay: '+91 94431 77821',
-        phoneShort: '94431 77821',
-        phoneHref: 'tel:+919443177821',
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-call-2`,
-        rank: 2,
-        name: `${p1} Backpacker Rooms`,
-        details: `Near ${p1} · Private Room & Locker`,
-        pricePerNight: 850,
-        ratingLabel: '4.2★',
-        badgeNote: 'Budget Comfort',
-        phoneDisplay: '+91 97890 33412',
-        phoneShort: '97890 33412',
-        phoneHref: 'tel:+919789033412',
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-call-3`,
-        rank: 3,
-        name: `${p2} Heritage Guest House`,
-        details: 'AC Room & Courtyard · Direct Booking',
-        pricePerNight: 980,
-        ratingLabel: '4.4★',
-        badgeNote: 'Best Value',
-        phoneDisplay: '+91 98423 44190',
-        phoneShort: '98423 44190',
-        phoneHref: 'tel:+919842344190',
-        showOnPlanPreview: true,
-      },
-    ],
-    rides: [
-      {
-        id: `${slug}-ride-1`,
-        provider: 'rapido',
-        route: `Bus Stand → ${p1}`,
-        distanceMeta: '2.5 km · Arrival transfer · 4 mins away',
-        planMeta: 'Rapido Bike · 4 mins away · Solo Low-Cost',
-        price: 70,
-        availabilityLabel: 'Available Now',
-        vehicleLabel: 'Rapido Bike · Solo Low-Cost',
-        altNote: 'Uber Auto alt: ₹115',
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-ride-2`,
-        provider: 'uber',
-        route: `${p1} → ${p2}`,
-        distanceMeta: '11 km · Sightseeing hop · 5 mins away',
-        planMeta: 'Uber Go AC · 5 mins away · High Comfort',
-        price: 290,
-        availabilityLabel: 'Available Now',
-        vehicleLabel: 'Uber Go AC · High Comfort',
-        altNote: 'Comfortable AC ride',
-        isPrimary: true,
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-ride-3`,
-        provider: 'rapido',
-        route: `${p2} → ${p3}`,
-        distanceMeta: '8.5 km · Evening stop · 5 mins away',
-        planMeta: 'Rapido Auto · 5 mins away · Balanced',
-        price: 185,
-        availabilityLabel: 'Available Now',
-        vehicleLabel: 'Rapido Auto · Balanced',
-        altNote: 'Uber Go alt: ₹240',
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-ride-4`,
-        provider: 'rapido',
-        route: `${p3} → Bus Stand`,
-        distanceMeta: '3.0 km · Departure transfer · 3 mins away',
-        planMeta: 'Rapido Bike · 3 mins away · Quick Return',
-        price: 95,
-        availabilityLabel: 'Available Now',
-        vehicleLabel: 'Rapido Bike · Quick Return',
-        altNote: 'Total 4-hop estimate: ₹640',
-        showOnPlanPreview: false,
-      },
-    ],
-    foodSpots: [
-      {
-        id: `${slug}-food-1`,
-        name: `${dest} Tiffin & Mess`,
-        location: `Near ${p1} · 350m walk`,
-        planLocation: `Near ${p1} · 350m walk`,
-        pricePerMeal: 120,
-        description:
-          'Unlimited local thali with rice, lentil curry, seasonal vegetables & buttermilk for a complete meal.',
-        planDescription:
-          'Unlimited local thali with rice, lentil curry, seasonal vegetables & buttermilk for a complete meal.',
-        portionLabel: 'Very Filling',
-        rating: '4.4★',
-        isVeryFilling: true,
-        mapsQuery: `budget thali restaurant near ${p1} ${dest}`,
-        isPrimary: true,
-        showOnPlanPreview: true,
-      },
-      {
-        id: `${slug}-food-2`,
-        name: `${p2} Home Kitchen`,
-        location: `${p2} · 450m from main stop`,
-        planLocation: `${p2} · 450m from main stop`,
-        pricePerMeal: 110,
-        description:
-          'Generous full-meal plate with two gravies, dry side, and curd. Reliable budget lunch stop.',
-        planDescription:
-          'Generous full-meal plate with two gravies, dry side, and curd. Reliable budget lunch stop.',
-        portionLabel: 'Very Filling',
-        rating: '4.3★',
-        isVeryFilling: true,
-        mapsQuery: `affordable restaurant near ${p2} ${dest}`,
-        showOnPlanPreview: false,
-      },
-      {
-        id: `${slug}-food-3`,
-        name: `${p3} Family Diner`,
-        location: `Near ${p3}`,
-        planLocation: `Near ${p3}`,
-        pricePerMeal: 150,
-        description:
-          'Hearty combo platter with rice, bread, sabzi & fresh salad after sightseeing.',
-        planDescription:
-          'Hearty combo platter with rice, bread, sabzi & fresh salad after sightseeing.',
-        portionLabel: 'Filling Portion',
-        rating: '4.5★',
-        isVeryFilling: false,
-        mapsQuery: `best value meals near ${p3} ${dest}`,
-        showOnPlanPreview: true,
-      },
-    ],
+    departureDate: dep,
+    returnDate: ret,
+    checkIn: dep,
+    checkOut: ret,
   };
 }
 
-export function getCatalogForPlan(plan: TripPlan): DestinationCatalog {
-  const destLower = plan.dest.trim().toLowerCase();
-  if (destLower.includes('pondicherry') || destLower.includes('puducherry') || destLower === 'pondy') {
-    return PONDICHERRY_CATALOG;
-  }
-  if (destLower.includes('mysuru') || destLower.includes('mysore')) {
-    return MYSURU_CATALOG;
-  }
-  return buildCustomCatalog(plan);
-}
+export function normalizeTripPlan(raw: Partial<TripPlan> & { id: string }): TripPlan {
+  const defaults = getDefaultDates();
+  const travellers = Math.max(1, Math.min(20, Number(raw.travellers) || 1));
+  const adults = Math.max(1, Number(raw.passengerCategories?.adults) || travellers);
+  const children = Math.max(0, Number(raw.passengerCategories?.children) || 0);
+  const seniors = Math.max(0, Number(raw.passengerCategories?.seniors) || 0);
+  const computedTravellers = Math.max(1, Math.min(20, adults + children + seniors));
+  const departureDate = raw.departureDate || defaults.departureDate;
+  const returnDate = raw.returnDate && raw.returnDate >= departureDate ? raw.returnDate : departureDate;
+  const checkIn = raw.checkIn || departureDate;
+  const checkOut = raw.checkOut && raw.checkOut >= checkIn ? raw.checkOut : returnDate >= checkIn ? returnDate : checkIn;
+  const dest = (raw.dest || '').trim() || 'Destination';
 
-export function computeEstimate(plan: TripPlan, catalog: DestinationCatalog): TripEstimate {
-  const count = Math.max(1, plan.travellers);
-  const transit = catalog.baseCosts.transitPerPerson * count;
-  const stay = catalog.baseCosts.stayPerTwo * Math.ceil(count / 2);
-  const rides = catalog.baseCosts.ridesPerThree * Math.ceil(count / 3);
-  const food = catalog.baseCosts.foodPerPerson * count;
   return {
-    transit,
-    stay,
-    rides,
-    food,
-    total: transit + stay + rides + food,
+    id: raw.id,
+    name: raw.name || `${dest} Trip`,
+    origin: (raw.origin || '').trim(),
+    originHub: (raw.originHub || '').trim(),
+    dest,
+    destHub: (raw.destHub || '').trim(),
+    departureDate,
+    departureTime: raw.departureTime || '21:00',
+    returnDate,
+    returnTime: raw.returnTime || '20:00',
+    travellers: computedTravellers,
+    passengerCategories: { adults, children, seniors },
+    preferredClass: raw.preferredClass || 'any',
+    comfortLevel: raw.comfortLevel || 'balanced',
+    checkIn,
+    checkOut,
+    guests: Math.max(1, Math.min(20, Number(raw.guests) || computedTravellers)),
+    rooms: Math.max(1, Math.min(10, Number(raw.rooms) || Math.ceil(computedTravellers / 2))),
+    places: raw.places || '',
+    budget: Math.max(0, Number(raw.budget) || 0),
+    foodPreferences: raw.foodPreferences || 'any',
+    budgetAssumptions: {
+      outboundEstimate: raw.budgetAssumptions?.outboundEstimate ?? null,
+      returnEstimate: raw.budgetAssumptions?.returnEstimate ?? null,
+      roomNightEstimate: raw.budgetAssumptions?.roomNightEstimate ?? null,
+      localRidesEstimate: raw.budgetAssumptions?.localRidesEstimate ?? null,
+      mealsPerPersonDayEstimate: raw.budgetAssumptions?.mealsPerPersonDayEstimate ?? null,
+      attractionFeesEstimate: raw.budgetAssumptions?.attractionFeesEstimate ?? null,
+      taxesAndFeesEstimate: raw.budgetAssumptions?.taxesAndFeesEstimate ?? null,
+    },
   };
 }
 
 export function formatINR(amount: number): string {
   return `₹${Math.round(amount).toLocaleString('en-IN')}`;
+}
+
+export function formatTimestamp(iso: string | null): string {
+  if (!iso) return 'Not checked yet';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Not checked yet';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export function formatShortDate(isoDate: string): string {
+  if (!isoDate) return '—';
+  const d = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function parsePlacesList(places: string): string[] {
+  return places
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
 }

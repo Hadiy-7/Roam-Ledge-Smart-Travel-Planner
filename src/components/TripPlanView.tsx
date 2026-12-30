@@ -1,83 +1,118 @@
-import { useState } from 'react';
-import { ArrowRight, Bus, Car, Hotel, Utensils } from 'lucide-react';
-import type { SyncState } from '../hooks/useSyncTimer';
+import { useMemo, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { parsePlacesList } from '../data/tripData';
 import type {
-  AppView,
-  BookingTarget,
-  DestinationCatalog,
-  DirectCallLodge,
+  AvailabilityStatus,
+  BudgetSummary,
+  LiveOffer,
+  ManualBookingNote,
   PlanCategoryFilter,
-  TripEstimate,
+  ProviderHandoff,
   TripPlan,
 } from '../types/travel';
-import { DirectCallCard, FoodCard, OnlineStayCard, RideCard, TransportCard } from './BookingCards';
+import { evaluateOfferStatus } from '../utils/freshness';
+import {
+  buildBusHandoffs,
+  buildFoodHandoffs,
+  buildLocalRideHandoffs,
+  buildStayHandoffs,
+  buildTrainHandoffs,
+} from '../utils/providers';
 import { FilterTabs, type FilterTabItem } from './FilterTabs';
+import { LiveOfferCard } from './LiveOfferCard';
+import { ProviderHandoffCard } from './ProviderHandoffCard';
 import { TripSetupPanel } from './TripSetupPanel';
 
 interface TripPlanViewProps {
   plans: TripPlan[];
   activePlan: TripPlan;
-  catalog: DestinationCatalog;
-  estimate: TripEstimate;
-  sync: SyncState;
-  bookedIds: string[];
-  savedFoodIds: string[];
-  onOpenBooking: (target: BookingTarget) => void;
-  onToggleSaveFood: (id: string, label: string) => void;
-  onCallLodge: (lodge: DirectCallLodge) => void;
-  onNavigate: (view: AppView) => void;
+  currentFingerprint: string;
+  budgetSummary: BudgetSummary;
+  liveOffers: LiveOffer[];
+  providerStatuses: Record<string, AvailabilityStatus>;
+  lastCheckedAt: string | null;
+  isChecking: boolean;
+  manualNotes: ManualBookingNote[];
+  onRefreshCheck: () => void;
   onSelectPlan: (id: string) => void;
   onSavePlan: () => void;
   onCreatePlan: (data: Omit<TripPlan, 'id' | 'name'>) => void;
   onUpdatePlan: (id: string, patch: Partial<TripPlan>) => void;
   onDeletePlan: (id: string) => void;
+  onNavigate: (view: 'transport' | 'stays' | 'rides' | 'food' | 'bookings') => void;
+  onRecordReference: (handoff: ProviderHandoff) => void;
+  onReportIssue: (providerName: string, itemLabel: string) => void;
+  onProviderOpened: (providerName: string) => void;
   budgetInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 const CATEGORY_TABS: FilterTabItem<PlanCategoryFilter>[] = [
-  { id: 'all', label: 'All Plan' },
+  { id: 'all', label: 'All' },
   { id: 'transit', label: 'Bus & Train' },
-  { id: 'stay', label: 'Stay & Calls' },
-  { id: 'rides', label: 'Uber / Rapido' },
+  { id: 'stay', label: 'Stays' },
+  { id: 'rides', label: 'Local Rides' },
   { id: 'food', label: 'Food' },
 ];
 
 export function TripPlanView({
   plans,
   activePlan,
-  catalog,
-  estimate,
-  sync,
-  bookedIds,
-  savedFoodIds,
-  onOpenBooking,
-  onToggleSaveFood,
-  onCallLodge,
-  onNavigate,
+  currentFingerprint,
+  budgetSummary,
+  liveOffers,
+  providerStatuses,
+  lastCheckedAt,
+  isChecking,
+  manualNotes,
+  onRefreshCheck,
   onSelectPlan,
   onSavePlan,
   onCreatePlan,
   onUpdatePlan,
   onDeletePlan,
+  onNavigate,
+  onRecordReference,
+  onReportIssue,
+  onProviderOpened,
   budgetInputRef,
 }: TripPlanViewProps) {
   const [filter, setFilter] = useState<PlanCategoryFilter>('all');
 
-  const previewTransports = catalog.transports.filter((t) => t.showOnPlanPreview);
-  const previewOnlineStay = catalog.onlineStays.find((s) => s.showOnPlanPreview) || catalog.onlineStays[0];
-  const previewCallLodges = catalog.directCallLodges.filter((l) => l.showOnPlanPreview);
-  const previewRides = catalog.rides.filter((r) => r.showOnPlanPreview);
-  const previewFoods = catalog.foodSpots.filter((f) => f.showOnPlanPreview);
+  const trainHandoffs = useMemo(() => buildTrainHandoffs(activePlan), [activePlan]);
+  const busHandoffs = useMemo(() => buildBusHandoffs(activePlan), [activePlan]);
+  const stayHandoffs = useMemo(() => buildStayHandoffs(activePlan), [activePlan]);
+  const rideHandoffs = useMemo(() => buildLocalRideHandoffs(activePlan), [activePlan]);
+  const foodHandoffs = useMemo(() => buildFoodHandoffs(activePlan), [activePlan]);
+
+  const noteForHandoff = (handoff: ProviderHandoff) =>
+    manualNotes.find(
+      (n) =>
+        n.planId === activePlan.id &&
+        n.providerName === handoff.providerName &&
+        n.category === handoff.category
+    );
+
+  const statusFor = (providerId: string): AvailabilityStatus =>
+    providerStatuses[providerId] || (lastCheckedAt ? 'Provider unavailable' : 'Not checked');
+
+  const transportOffers = liveOffers.filter(
+    (o) => o.category === 'train' || o.category === 'gov_bus' || o.category === 'private_bus'
+  );
+  const stayOffers = liveOffers.filter((o) => o.category === 'stay');
+  const rideOffers = liveOffers.filter((o) => o.category === 'ride');
+
+  const placesCount = parsePlacesList(activePlan.places).length;
 
   return (
-    <div className="lg:grid lg:grid-cols-12 lg:gap-6 flex flex-col gap-5">
-      {/* Left Sidebar on Desktop: Saved Plans + Trip Details & Budget */}
-      <div className="lg:col-span-4 lg:sticky lg:top-[76px] lg:self-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+      <div className="lg:col-span-4 lg:sticky lg:top-20">
         <TripSetupPanel
           plans={plans}
           activePlan={activePlan}
-          estimate={estimate}
-          sync={sync}
+          budgetSummary={budgetSummary}
+          lastCheckedAt={lastCheckedAt}
+          isChecking={isChecking}
+          onRefreshCheck={onRefreshCheck}
           onSelectPlan={onSelectPlan}
           onSavePlan={onSavePlan}
           onCreatePlan={onCreatePlan}
@@ -87,186 +122,192 @@ export function TripPlanView({
         />
       </div>
 
-      {/* Right Main Stream */}
-      <div className="lg:col-span-8 flex flex-col gap-5">
-        <FilterTabs
-          ariaLabel="Travel booking categories"
-          items={CATEGORY_TABS}
-          activeId={filter}
-          onChange={setFilter}
-        />
+      <div className="lg:col-span-8 flex flex-col gap-5 min-w-0">
+        <div className="flex flex-col gap-3">
+          <div>
+            <h1 className="font-headline text-[20px] lg:text-[24px] leading-[26px] lg:leading-[30px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+              {activePlan.origin} → {activePlan.dest}
+            </h1>
+            <p className="font-body text-[13px] leading-[19px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+              Compare authorized sources when connected, or open official provider search pages to
+              check live availability and complete payment there.
+            </p>
+          </div>
 
-        {/* Section 1: Intercity Bus & Train */}
-        {(filter === 'all' || filter === 'transit') ? (
-          <section aria-labelledby="transit-heading" className="flex flex-col gap-3">
+          <FilterTabs
+            ariaLabel="Filter trip plan sections"
+            items={CATEGORY_TABS}
+            activeId={filter}
+            onChange={setFilter}
+          />
+        </div>
+
+        {/* Intercity Bus & Train */}
+        {filter === 'all' || filter === 'transit' ? (
+          <section aria-labelledby="section-transit" className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Bus className="w-4.5 h-4.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                <h2
-                  id="transit-heading"
-                  className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate"
-                >
-                  Bus &amp; Train Tickets
-                </h2>
-              </div>
+              <h2
+                id="section-transit"
+                className="font-headline text-[17px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+              >
+                Intercity Bus &amp; Train
+              </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('transport')}
-                className="shrink-0 inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline font-label text-[12px] font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
+                className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
-                <span>All Routes</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Open view</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {previewTransports.map((item) => (
-                <TransportCard
-                  key={item.id}
-                  item={item}
-                  isBooked={bookedIds.includes(item.id)}
-                  onBook={(t) => onOpenBooking({ kind: 'transport', item: t })}
-                />
-              ))}
-            </div>
+            {transportOffers.map((offer) => (
+              <LiveOfferCard
+                key={offer.id}
+                offer={offer}
+                status={evaluateOfferStatus(offer, currentFingerprint)}
+                onReportIssue={onReportIssue}
+              />
+            ))}
+
+            {[...trainHandoffs, ...busHandoffs].map((handoff) => (
+              <ProviderHandoffCard
+                key={handoff.providerId}
+                handoff={handoff}
+                status={statusFor(handoff.providerId)}
+                lastCheckedAt={lastCheckedAt}
+                manualNote={noteForHandoff(handoff)}
+                onRecordReference={onRecordReference}
+                onReportIssue={onReportIssue}
+                onProviderOpened={onProviderOpened}
+              />
+            ))}
           </section>
         ) : null}
 
-        {/* Section 2: Stay & Room Numbers */}
-        {(filter === 'all' || filter === 'stay') ? (
-          <section aria-labelledby="stay-heading" className="flex flex-col gap-3">
+        {/* Stays */}
+        {filter === 'all' || filter === 'stay' ? (
+          <section aria-labelledby="section-stays" className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Hotel className="w-4.5 h-4.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                <h2
-                  id="stay-heading"
-                  className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate"
-                >
-                  Stay &amp; Room Numbers
-                </h2>
-              </div>
+              <h2
+                id="section-stays"
+                className="font-headline text-[17px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+              >
+                Stays ({budgetSummary.nights} night{budgetSummary.nights === 1 ? '' : 's'} ·{' '}
+                {activePlan.rooms} room{activePlan.rooms === 1 ? '' : 's'})
+              </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('stays')}
-                className="shrink-0 inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline font-label text-[12px] font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
+                className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
-                <span>All Stays</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Open view</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            {previewOnlineStay ? (
-              <OnlineStayCard
-                item={previewOnlineStay}
-                isBooked={bookedIds.includes(previewOnlineStay.id)}
-                onBook={(s) => onOpenBooking({ kind: 'stay', item: s })}
-                variant="compact"
+            {stayOffers.map((offer) => (
+              <LiveOfferCard
+                key={offer.id}
+                offer={offer}
+                status={evaluateOfferStatus(offer, currentFingerprint)}
+                onReportIssue={onReportIssue}
               />
-            ) : null}
+            ))}
 
-            <div className="rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="font-title text-[15px] leading-[20px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                    Direct-Call Room Directory
-                  </h3>
-                  <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                    Online booking unavailable — call directly for best rates
-                  </p>
-                </div>
-                <span
-                  role="status"
-                  className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-sm bg-light-tertiary-container dark:bg-dark-tertiary-container text-light-on-tertiary-container dark:text-dark-on-tertiary-container font-label text-[11px] font-semibold whitespace-nowrap"
-                >
-                  Call Only
-                </span>
-              </div>
-
-              <ul className="flex flex-col gap-2">
-                {previewCallLodges.map((lodge) => (
-                  <DirectCallCard
-                    key={lodge.id}
-                    lodge={lodge}
-                    variant="compact"
-                    onCallClick={onCallLodge}
-                  />
-                ))}
-              </ul>
-            </div>
+            {stayHandoffs.slice(0, 1).map((handoff) => (
+              <ProviderHandoffCard
+                key={handoff.providerId}
+                handoff={handoff}
+                status={statusFor('lodging')}
+                lastCheckedAt={lastCheckedAt}
+                manualNote={noteForHandoff(handoff)}
+                onRecordReference={onRecordReference}
+                onReportIssue={onReportIssue}
+                onProviderOpened={onProviderOpened}
+              />
+            ))}
           </section>
         ) : null}
 
-        {/* Section 3: Local Uber & Rapido */}
-        {(filter === 'all' || filter === 'rides') ? (
-          <section aria-labelledby="rides-heading" className="flex flex-col gap-3">
+        {/* Local Rides (separate from intercity) */}
+        {filter === 'all' || filter === 'rides' ? (
+          <section aria-labelledby="section-rides" className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Car className="w-4.5 h-4.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                <h2
-                  id="rides-heading"
-                  className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate"
-                >
-                  Local Uber &amp; Rapido
-                </h2>
-              </div>
+              <h2
+                id="section-rides"
+                className="font-headline text-[17px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+              >
+                Local Rides (Uber &amp; Rapido)
+              </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('rides')}
-                className="shrink-0 inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline font-label text-[12px] font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
+                className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
-                <span>All Rides</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{placesCount > 0 ? `All ${placesCount} stops` : 'Open view'}</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {previewRides.map((ride) => (
-                <RideCard
-                  key={ride.id}
-                  item={ride}
-                  isBooked={bookedIds.includes(ride.id)}
-                  onBook={(r) => onOpenBooking({ kind: 'ride', item: r })}
-                  variant="compact"
+            {rideOffers.map((offer) => (
+              <LiveOfferCard
+                key={offer.id}
+                offer={offer}
+                status={evaluateOfferStatus(offer, currentFingerprint)}
+                onReportIssue={onReportIssue}
+              />
+            ))}
+
+            {rideHandoffs
+              .filter((h) => !h.isRouteReference)
+              .map((handoff) => (
+                <ProviderHandoffCard
+                  key={handoff.providerId}
+                  handoff={handoff}
+                  status={statusFor(handoff.providerId)}
+                  lastCheckedAt={lastCheckedAt}
+                  manualNote={noteForHandoff(handoff)}
+                  onRecordReference={onRecordReference}
+                  onReportIssue={onReportIssue}
+                  onProviderOpened={onProviderOpened}
                 />
               ))}
-            </div>
           </section>
         ) : null}
 
-        {/* Section 4: Affordable & Filling Food */}
-        {(filter === 'all' || filter === 'food') ? (
-          <section aria-labelledby="food-heading" className="flex flex-col gap-3">
+        {/* Affordable Food Search */}
+        {filter === 'all' || filter === 'food' ? (
+          <section aria-labelledby="section-food" className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Utensils className="w-4.5 h-4.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                <h2
-                  id="food-heading"
-                  className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate"
-                >
-                  Affordable &amp; Filling Food
-                </h2>
-              </div>
+              <h2
+                id="section-food"
+                className="font-headline text-[17px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+              >
+                Affordable Food Search
+              </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('food')}
-                className="shrink-0 inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline font-label text-[12px] font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
+                className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
-                <span>All Food</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Open view</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {previewFoods.map((spot) => (
-                <FoodCard
-                  key={spot.id}
-                  item={spot}
-                  isSaved={savedFoodIds.includes(spot.id)}
-                  onToggleSave={(id) => onToggleSaveFood(id, spot.name)}
-                  variant="compact"
-                />
-              ))}
-            </div>
+            {foodHandoffs.slice(0, 1).map((handoff) => (
+              <ProviderHandoffCard
+                key={handoff.providerId}
+                handoff={handoff}
+                status={statusFor('places')}
+                lastCheckedAt={lastCheckedAt}
+                onRecordReference={onRecordReference}
+                onReportIssue={onReportIssue}
+                onProviderOpened={onProviderOpened}
+              />
+            ))}
           </section>
         ) : null}
       </div>

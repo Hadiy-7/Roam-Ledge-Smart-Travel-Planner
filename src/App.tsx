@@ -4,58 +4,104 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookingCheckoutModal } from './components/BookingCheckoutModal';
 import { BookingsView } from './components/BookingsView';
 import { BottomNav } from './components/BottomNav';
 import { EmptyPlanCard } from './components/EmptyPlanCard';
 import { FoodView } from './components/FoodView';
 import { Header } from './components/Header';
+import { ManualReferenceModal } from './components/ManualReferenceModal';
+import { ReportIssueModal } from './components/ReportIssueModal';
 import { RidesView } from './components/RidesView';
 import { StaysView } from './components/StaysView';
 import { TransportView } from './components/TransportView';
 import { TripPlanView } from './components/TripPlanView';
-import { computeEstimate, DEFAULT_PLANS, getCatalogForPlan } from './data/tripData';
+import { DEFAULT_PLANS, normalizeTripPlan } from './data/tripData';
 import { useLocalStorage } from './hooks/useLocalStorage';
-import { useSyncTimer } from './hooks/useSyncTimer';
-import type { AppView, BookingRecord, BookingTarget, DirectCallLodge, TripPlan } from './types/travel';
+import { checkAuthorizedProviders, getInitialProviderStatuses } from './services/providerClient';
+import type {
+  AppView,
+  AvailabilityStatus,
+  LiveOffer,
+  ManualBookingNote,
+  ProviderAdapterStatus,
+  ProviderCategory,
+  ProviderHandoff,
+  ProviderReport,
+  SelectedLiveQuote,
+  TripPlan,
+} from './types/travel';
+import { computeBudgetSummary } from './utils/budget';
+import { buildSearchFingerprint } from './utils/freshness';
 
 const PRE_EXISTING_PLAN_IDS = new Set(['plan-pondy', 'plan-mysuru']);
 const DEFAULTS_REMOVED_FLAG = 'roamledger_defaults_removed_v1';
+const LEGACY_CLEANUP_FLAG = 'roamledger_mock_booking_removed_v1';
 
 export default function App() {
   const [theme, setTheme] = useLocalStorage<'light' | 'dark'>('roamledger_theme', 'light');
-  const [plans, setPlans] = useLocalStorage<TripPlan[]>('roamledger_plans', DEFAULT_PLANS);
+  const [rawPlans, setRawPlans] = useLocalStorage<TripPlan[]>('roamledger_plans', DEFAULT_PLANS);
   const [activePlanId, setActivePlanId] = useLocalStorage<string>('roamledger_active_plan', '');
-  const [bookingRecords, setBookingRecords] = useLocalStorage<BookingRecord[]>('roamledger_booking_records', []);
-  const [savedFoodIds, setSavedFoodIds] = useLocalStorage<string[]>('roamledger_saved_food_ids', []);
+  const [manualNotes, setManualNotes] = useLocalStorage<ManualBookingNote[]>('roamledger_manual_refs', []);
+  const [reports, setReports] = useLocalStorage<ProviderReport[]>('roamledger_provider_reports', []);
+  const [selectedQuotes, setSelectedQuotes] = useState<SelectedLiveQuote[]>([]);
+
   const [activeView, setActiveView] = useState<AppView>('plan');
   const [toast, setToast] = useState<string | null>(null);
 
-  // Checkout / Ticket modal state
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalTarget, setModalTarget] = useState<BookingTarget | null>(null);
-  const [modalExistingRecord, setModalExistingRecord] = useState<BookingRecord | null>(null);
+  // Live provider check state (scoped strictly to current search fingerprint)
+  const [adapterStatuses, setAdapterStatuses] = useState<ProviderAdapterStatus[]>(() =>
+    getInitialProviderStatuses()
+  );
+  const [liveOffers, setLiveOffers] = useState<LiveOffer[]>([]);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [lastCheckedFingerprint, setLastCheckedFingerprint] = useState<string>('');
+  const [isChecking, setIsChecking] = useState(false);
+
+  // Manual booking reference modal state
+  const [refModalTarget, setRefModalTarget] = useState<{
+    providerName: string;
+    itemLabel: string;
+    category: ProviderCategory;
+    existingNote: ManualBookingNote | null;
+  } | null>(null);
+
+  // Report incorrect result modal state
+  const [reportTarget, setReportTarget] = useState<{
+    providerName: string;
+    itemLabel: string;
+  } | null>(null);
 
   const budgetInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const sync = useSyncTimer('All prices & availability sync every 30m');
 
   const isDark = theme === 'dark';
 
-  // One-time cleanup of the two pre-existing seeded plans from localStorage
+  // Normalize saved plans so pre-update trips seamlessly gain new search fields
+  const plans = useMemo(
+    () => rawPlans.map((p) => normalizeTripPlan(p)),
+    [rawPlans]
+  );
+
+  // One-time cleanup of pre-existing seeded plans and legacy mock booking/payment records
   useEffect(() => {
     try {
-      if (window.localStorage.getItem(DEFAULTS_REMOVED_FLAG)) return;
-      window.localStorage.setItem(DEFAULTS_REMOVED_FLAG, 'true');
+      if (!window.localStorage.getItem(DEFAULTS_REMOVED_FLAG)) {
+        window.localStorage.setItem(DEFAULTS_REMOVED_FLAG, 'true');
+        setRawPlans((prev) => {
+          const cleaned = prev.filter((p) => !PRE_EXISTING_PLAN_IDS.has(p.id));
+          if (PRE_EXISTING_PLAN_IDS.has(activePlanId)) {
+            setActivePlanId(cleaned[0]?.id || '');
+          }
+          return cleaned;
+        });
+      }
 
-      setPlans((prev) => {
-        const cleaned = prev.filter((p) => !PRE_EXISTING_PLAN_IDS.has(p.id));
-        if (PRE_EXISTING_PLAN_IDS.has(activePlanId)) {
-          setActivePlanId(cleaned[0]?.id || '');
-        }
-        return cleaned;
-      });
-      setBookingRecords((prev) => prev.filter((r) => !PRE_EXISTING_PLAN_IDS.has(r.planId)));
+      if (!window.localStorage.getItem(LEGACY_CLEANUP_FLAG)) {
+        window.localStorage.removeItem('roamledger_booking_records');
+        window.localStorage.removeItem('roamledger_saved_food_ids');
+        window.localStorage.removeItem('roamledger_booked_ids');
+        window.localStorage.setItem(LEGACY_CLEANUP_FLAG, 'true');
+      }
     } catch {
       // ignore storage errors
     }
@@ -78,7 +124,7 @@ export default function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 2600);
+    }, 3000);
   }, []);
 
   useEffect(() => {
@@ -94,40 +140,72 @@ export default function App() {
     [plans, activePlanId]
   );
 
-  const catalog = useMemo(
-    () => (activePlan ? getCatalogForPlan(activePlan) : null),
+  const currentFingerprint = useMemo(
+    () => (activePlan ? buildSearchFingerprint(activePlan) : ''),
     [activePlan]
   );
 
-  const estimate = useMemo(
-    () => (activePlan && catalog ? computeEstimate(activePlan, catalog) : null),
-    [activePlan, catalog]
+  // Never reuse another trip's or stale inputs' provider results when search parameters change
+  useEffect(() => {
+    if (!currentFingerprint) {
+      setLiveOffers([]);
+      setSelectedQuotes([]);
+      setLastCheckedAt(null);
+      setLastCheckedFingerprint('');
+      setAdapterStatuses(getInitialProviderStatuses());
+      return;
+    }
+    if (lastCheckedFingerprint && lastCheckedFingerprint !== currentFingerprint) {
+      setLiveOffers([]);
+      setSelectedQuotes((prev) => prev.filter((q) => q.fingerprint === currentFingerprint));
+      setLastCheckedAt(null);
+      setLastCheckedFingerprint('');
+      setAdapterStatuses(getInitialProviderStatuses());
+    }
+  }, [currentFingerprint, lastCheckedFingerprint]);
+
+  const providerStatusesMap = useMemo<Record<string, AvailabilityStatus>>(() => {
+    const map: Record<string, AvailabilityStatus> = {};
+    for (const s of adapterStatuses) {
+      map[s.providerId] = s.status;
+    }
+    return map;
+  }, [adapterStatuses]);
+
+  const budgetSummary = useMemo(
+    () =>
+      activePlan
+        ? computeBudgetSummary(activePlan, selectedQuotes, currentFingerprint)
+        : null,
+    [activePlan, selectedQuotes, currentFingerprint]
   );
 
-  const activePlanRecords = useMemo(
-    () => (activePlan ? bookingRecords.filter((r) => r.planId === activePlan.id) : []),
-    [bookingRecords, activePlan]
+  const recordedCount = useMemo(
+    () =>
+      activePlan
+        ? manualNotes.filter(
+            (n) => n.planId === activePlan.id && n.status === 'self_recorded'
+          ).length
+        : 0,
+    [manualNotes, activePlan]
   );
 
-  const bookedItemIds = useMemo(
-    () => activePlanRecords.map((r) => r.itemId),
-    [activePlanRecords]
-  );
-
-  const currentCommittedTotal = useMemo(() => {
-    if (!activePlan || !catalog) return 0;
-    const recordsSum = activePlanRecords.reduce((sum, r) => sum + r.totalAmount, 0);
-    const savedFoodSum = catalog.foodSpots
-      .filter((f) => savedFoodIds.includes(f.id))
-      .reduce((sum, f) => sum + f.pricePerMeal * activePlan.travellers, 0);
-    return recordsSum + savedFoodSum;
-  }, [activePlanRecords, catalog, savedFoodIds, activePlan]);
-
-  const activeBookedCount = useMemo(() => {
-    if (!catalog) return 0;
-    const foodCount = catalog.foodSpots.filter((f) => savedFoodIds.includes(f.id)).length;
-    return activePlanRecords.length + foodCount;
-  }, [activePlanRecords.length, catalog, savedFoodIds]);
+  const handleRefreshCheck = useCallback(async () => {
+    if (!activePlan) return;
+    setIsChecking(true);
+    try {
+      const result = await checkAuthorizedProviders(activePlan);
+      setAdapterStatuses(result.statuses);
+      setLiveOffers(result.offers);
+      setLastCheckedAt(result.checkedAt);
+      setLastCheckedFingerprint(currentFingerprint);
+      showToast('Checked provider connections—no live APIs connected yet');
+    } catch {
+      showToast('Provider check unavailable right now');
+    } finally {
+      setIsChecking(false);
+    }
+  }, [activePlan, currentFingerprint, showToast]);
 
   const handleNavigate = useCallback((view: AppView) => {
     setActiveView(view);
@@ -145,66 +223,103 @@ export default function App() {
     }, 80);
   }, []);
 
-  const handleOpenBooking = useCallback(
-    (target: BookingTarget) => {
-      if (!activePlan) return;
-      const existing = bookingRecords.find(
-        (r) => r.planId === activePlan.id && r.itemId === target.item.id
-      );
-      setModalTarget(target);
-      setModalExistingRecord(existing || null);
-      setModalOpen(true);
-    },
-    [bookingRecords, activePlan]
-  );
-
-  const handleViewTicket = useCallback((record: BookingRecord) => {
-    setModalTarget(null);
-    setModalExistingRecord(record);
-    setModalOpen(true);
-  }, []);
-
-  const handleConfirmBooking = useCallback(
-    (record: BookingRecord) => {
-      setBookingRecords((prev) => [
-        record,
-        ...prev.filter((r) => !(r.planId === record.planId && r.itemId === record.itemId)),
-      ]);
-      showToast(`Confirmed ${record.referenceCode}`);
-    },
-    [setBookingRecords, showToast]
-  );
-
-  const handleCancelBooking = useCallback(
-    (recordId: string, title: string) => {
-      setBookingRecords((prev) => prev.filter((r) => r.id !== recordId));
-      showToast(`Cancelled ${title}`);
-    },
-    [setBookingRecords, showToast]
-  );
-
-  const handleToggleSaveFood = useCallback(
-    (id: string, label: string) => {
-      setSavedFoodIds((prev) => {
-        if (prev.includes(id)) {
-          showToast(`Removed ${label} from plan`);
-          return prev.filter((item) => item !== id);
-        }
-        showToast(`Added ${label} to plan`);
-        return [...prev, id];
-      });
-    },
-    [setSavedFoodIds, showToast]
-  );
-
-  const handleCallLodge = useCallback(
-    (lodge: DirectCallLodge) => {
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(lodge.phoneDisplay).catch(() => {});
-      }
-      showToast(`Dialing ${lodge.name} (${lodge.phoneDisplay})`);
+  const handleProviderOpened = useCallback(
+    (providerName: string) => {
+      showToast(`Opened ${providerName} · Status stays Not booked until you record a ref`);
     },
     [showToast]
+  );
+
+  const handleOpenRecordReference = useCallback(
+    (handoff: ProviderHandoff) => {
+      if (!activePlan) return;
+      const existing =
+        manualNotes.find(
+          (n) =>
+            n.planId === activePlan.id &&
+            n.providerName === handoff.providerName &&
+            n.category === handoff.category
+        ) || null;
+      setRefModalTarget({
+        providerName: handoff.providerName,
+        itemLabel: handoff.routeLabel
+          ? `${handoff.providerName} · ${handoff.routeLabel}`
+          : handoff.providerName,
+        category: handoff.category,
+        existingNote: existing,
+      });
+    },
+    [activePlan, manualNotes]
+  );
+
+  const handleEditManualNote = useCallback((note: ManualBookingNote) => {
+    setRefModalTarget({
+      providerName: note.providerName,
+      itemLabel: note.itemLabel,
+      category: note.category,
+      existingNote: note,
+    });
+  }, []);
+
+  const handleSaveManualNote = useCallback(
+    (data: { referenceCode: string; quotedAmount: number | null; notes: string }) => {
+      if (!activePlan || !refModalTarget) return;
+      const nowIso = new Date().toISOString();
+      const note: ManualBookingNote = {
+        id: refModalTarget.existingNote?.id || `ref-${Date.now()}`,
+        planId: activePlan.id,
+        category: refModalTarget.category,
+        providerName: refModalTarget.providerName,
+        itemLabel: refModalTarget.itemLabel,
+        status: 'self_recorded',
+        referenceCode: data.referenceCode,
+        recordedAt: nowIso,
+        quotedAmount: data.quotedAmount,
+        notes: data.notes,
+      };
+      setManualNotes((prev) => [note, ...prev.filter((n) => n.id !== note.id)]);
+      showToast(`Saved reference for ${refModalTarget.providerName} on this device`);
+    },
+    [activePlan, refModalTarget, setManualNotes, showToast]
+  );
+
+  const handleDeleteManualNote = useCallback(
+    (noteId: string) => {
+      setManualNotes((prev) => prev.filter((n) => n.id !== noteId));
+      showToast('Marked as Not booked');
+    },
+    [setManualNotes, showToast]
+  );
+
+  const handleOpenReportIssue = useCallback((providerName: string, itemLabel: string) => {
+    setReportTarget({ providerName, itemLabel });
+  }, []);
+
+  const handleSubmitReport = useCallback(
+    (data: { reason: ProviderReport['reason']; details: string }) => {
+      if (!activePlan || !reportTarget) return;
+      const nextReport: ProviderReport = {
+        id: `rpt-${Date.now()}`,
+        planId: activePlan.id,
+        providerName: reportTarget.providerName,
+        itemLabel: reportTarget.itemLabel,
+        reason: data.reason,
+        details: data.details,
+        createdAt: new Date().toISOString(),
+        status: 'saved_locally',
+      };
+      setReports((prev) => [nextReport, ...prev]);
+      showToast('Report saved on this device');
+    },
+    [activePlan, reportTarget, setReports, showToast]
+  );
+
+  const handleDeleteReport = useCallback(
+    (reportId: string) => {
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+      showToast('Removed report');
+    },
+    [setReports, showToast]
   );
 
   const handleSelectPlan = useCallback(
@@ -220,7 +335,7 @@ export default function App() {
 
   const handleSavePlan = useCallback(() => {
     if (!activePlan) return;
-    setPlans((prev) => {
+    setRawPlans((prev) => {
       const idx = prev.findIndex((p) => p.id === activePlan.id);
       if (idx >= 0) {
         const copy = [...prev];
@@ -229,55 +344,47 @@ export default function App() {
       }
       return [...prev, activePlan];
     });
-    showToast(`Saved ${activePlan.name}`);
-  }, [activePlan, setPlans, showToast]);
+    showToast(`Saved ${activePlan.name} on this device`);
+  }, [activePlan, setRawPlans, showToast]);
 
   const handleCreatePlan = useCallback(
     (data: Omit<TripPlan, 'id' | 'name'>) => {
-      const newPlan: TripPlan = {
+      const newPlan: TripPlan = normalizeTripPlan({
         ...data,
         id: `plan-${Date.now()}`,
         name: `${data.dest} Trip`,
-      };
-      setPlans((prev) => [...prev, newPlan]);
+      });
+      setRawPlans((prev) => [...prev, newPlan]);
       setActivePlanId(newPlan.id);
       setActiveView('plan');
-      showToast(`Created ${newPlan.name}`);
+      showToast(`Created ${newPlan.name} (saved on this device)`);
     },
-    [setPlans, setActivePlanId, showToast]
+    [setRawPlans, setActivePlanId, showToast]
   );
 
   const handleUpdatePlan = useCallback(
     (id: string, patch: Partial<TripPlan>) => {
-      setPlans((prev) =>
-        prev.map((plan) => (plan.id === id ? { ...plan, ...patch } : plan))
+      setRawPlans((prev) =>
+        prev.map((plan) => (plan.id === id ? normalizeTripPlan({ ...plan, ...patch }) : plan))
       );
     },
-    [setPlans]
+    [setRawPlans]
   );
 
   const handleDeletePlan = useCallback(
     (id: string) => {
-      setPlans((prev) => {
+      setRawPlans((prev) => {
         const next = prev.filter((p) => p.id !== id);
         if (activePlanId === id) {
           setActivePlanId(next[0]?.id || '');
         }
         return next;
       });
-      setBookingRecords((prev) => prev.filter((r) => r.planId !== id));
+      setManualNotes((prev) => prev.filter((n) => n.planId !== id));
+      setReports((prev) => prev.filter((r) => r.planId !== id));
       showToast('Deleted trip plan');
     },
-    [activePlanId, setActivePlanId, setBookingRecords, setPlans, showToast]
-  );
-
-  const handleUpdateRoute = useCallback(
-    (origin: string, dest: string) => {
-      if (!activePlan) return;
-      handleUpdatePlan(activePlan.id, { origin, dest });
-      showToast(`Updated route to ${origin} → ${dest}`);
-    },
-    [activePlan, handleUpdatePlan, showToast]
+    [activePlanId, setActivePlanId, setManualNotes, setReports, setRawPlans, showToast]
   );
 
   return (
@@ -287,11 +394,11 @@ export default function App() {
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         activeView={activeView}
         onNavigate={handleNavigate}
-        bookedCount={activeBookedCount}
+        bookedCount={recordedCount}
       />
 
       <main className="flex-1 w-full max-w-md lg:max-w-6xl mx-auto px-4 lg:px-6 pt-4 lg:pt-6 pb-24 lg:pb-12">
-        {!activePlan || !catalog || !estimate ? (
+        {!activePlan || !budgetSummary ? (
           <EmptyPlanCard onCreatePlan={handleCreatePlan} />
         ) : (
           <>
@@ -299,20 +406,23 @@ export default function App() {
               <TripPlanView
                 plans={plans}
                 activePlan={activePlan}
-                catalog={catalog}
-                estimate={estimate}
-                sync={sync}
-                bookedIds={bookedItemIds}
-                savedFoodIds={savedFoodIds}
-                onOpenBooking={handleOpenBooking}
-                onToggleSaveFood={handleToggleSaveFood}
-                onCallLodge={handleCallLodge}
-                onNavigate={handleNavigate}
+                currentFingerprint={currentFingerprint}
+                budgetSummary={budgetSummary}
+                liveOffers={liveOffers}
+                providerStatuses={providerStatusesMap}
+                lastCheckedAt={lastCheckedAt}
+                isChecking={isChecking}
+                manualNotes={manualNotes}
+                onRefreshCheck={handleRefreshCheck}
                 onSelectPlan={handleSelectPlan}
                 onSavePlan={handleSavePlan}
                 onCreatePlan={handleCreatePlan}
                 onUpdatePlan={handleUpdatePlan}
                 onDeletePlan={handleDeletePlan}
+                onNavigate={handleNavigate}
+                onRecordReference={handleOpenRecordReference}
+                onReportIssue={handleOpenReportIssue}
+                onProviderOpened={handleProviderOpened}
                 budgetInputRef={budgetInputRef}
               />
             ) : null}
@@ -320,47 +430,71 @@ export default function App() {
             {activeView === 'transport' ? (
               <TransportView
                 activePlan={activePlan}
-                catalog={catalog}
-                estimate={estimate}
-                sync={sync}
-                bookedIds={bookedItemIds}
-                onOpenBooking={handleOpenBooking}
-                onUpdateRoute={handleUpdateRoute}
+                currentFingerprint={currentFingerprint}
+                liveOffers={liveOffers}
+                providerStatuses={providerStatusesMap}
+                lastCheckedAt={lastCheckedAt}
+                isChecking={isChecking}
+                manualNotes={manualNotes}
+                onRefreshCheck={handleRefreshCheck}
+                onRecordReference={handleOpenRecordReference}
+                onReportIssue={handleOpenReportIssue}
+                onProviderOpened={handleProviderOpened}
                 onBack={() => handleNavigate('plan')}
               />
             ) : null}
 
             {activeView === 'stays' ? (
               <StaysView
-                catalog={catalog}
-                estimate={estimate}
-                sync={sync}
-                bookedIds={bookedItemIds}
-                onOpenBooking={handleOpenBooking}
-                onCallLodge={handleCallLodge}
+                activePlan={activePlan}
+                nights={budgetSummary.nights}
+                currentFingerprint={currentFingerprint}
+                liveOffers={liveOffers}
+                providerStatus={
+                  providerStatusesMap.lodging ||
+                  (lastCheckedAt ? 'Provider unavailable' : 'Not checked')
+                }
+                lastCheckedAt={lastCheckedAt}
+                isChecking={isChecking}
+                manualNotes={manualNotes}
+                onRefreshCheck={handleRefreshCheck}
+                onRecordReference={handleOpenRecordReference}
+                onReportIssue={handleOpenReportIssue}
+                onProviderOpened={handleProviderOpened}
                 onBack={() => handleNavigate('plan')}
               />
             ) : null}
 
             {activeView === 'rides' ? (
               <RidesView
-                catalog={catalog}
-                estimate={estimate}
-                placesSummary={activePlan.places}
-                sync={sync}
-                bookedIds={bookedItemIds}
-                onOpenBooking={handleOpenBooking}
+                activePlan={activePlan}
+                currentFingerprint={currentFingerprint}
+                liveOffers={liveOffers}
+                providerStatuses={providerStatusesMap}
+                lastCheckedAt={lastCheckedAt}
+                isChecking={isChecking}
+                manualNotes={manualNotes}
+                onRefreshCheck={handleRefreshCheck}
+                onRecordReference={handleOpenRecordReference}
+                onReportIssue={handleOpenReportIssue}
+                onProviderOpened={handleProviderOpened}
                 onBack={() => handleNavigate('plan')}
               />
             ) : null}
 
             {activeView === 'food' ? (
               <FoodView
-                catalog={catalog}
-                estimate={estimate}
-                sync={sync}
-                savedFoodIds={savedFoodIds}
-                onToggleSaveFood={handleToggleSaveFood}
+                activePlan={activePlan}
+                providerStatus={
+                  providerStatusesMap.places ||
+                  (lastCheckedAt ? 'Provider unavailable' : 'Not checked')
+                }
+                lastCheckedAt={lastCheckedAt}
+                isChecking={isChecking}
+                onRefreshCheck={handleRefreshCheck}
+                onRecordReference={handleOpenRecordReference}
+                onReportIssue={handleOpenReportIssue}
+                onProviderOpened={handleProviderOpened}
                 onBack={() => handleNavigate('plan')}
               />
             ) : null}
@@ -368,12 +502,12 @@ export default function App() {
             {activeView === 'bookings' ? (
               <BookingsView
                 activePlan={activePlan}
-                catalog={catalog}
-                bookingRecords={bookingRecords}
-                savedFoodIds={savedFoodIds}
-                onViewTicket={handleViewTicket}
-                onCancelBooking={handleCancelBooking}
-                onToggleSaveFood={handleToggleSaveFood}
+                manualNotes={manualNotes}
+                reports={reports}
+                adapterStatuses={adapterStatuses}
+                onEditNote={handleEditManualNote}
+                onDeleteNote={handleDeleteManualNote}
+                onDeleteReport={handleDeleteReport}
                 onNavigate={handleNavigate}
               />
             ) : null}
@@ -381,19 +515,24 @@ export default function App() {
         )}
       </main>
 
-      {activePlan ? (
-        <BookingCheckoutModal
-          isOpen={modalOpen}
-          target={modalTarget}
-          existingRecord={modalExistingRecord}
-          activePlan={activePlan}
-          currentCommittedTotal={currentCommittedTotal}
-          onClose={() => setModalOpen(false)}
-          onConfirmBooking={handleConfirmBooking}
-          onCancelBooking={handleCancelBooking}
-          onViewAllBookings={() => handleNavigate('bookings')}
-        />
-      ) : null}
+      <ManualReferenceModal
+        isOpen={Boolean(refModalTarget)}
+        providerName={refModalTarget?.providerName || ''}
+        itemLabel={refModalTarget?.itemLabel || ''}
+        category={refModalTarget?.category || 'train'}
+        existingNote={refModalTarget?.existingNote}
+        onClose={() => setRefModalTarget(null)}
+        onSave={handleSaveManualNote}
+        onClear={handleDeleteManualNote}
+      />
+
+      <ReportIssueModal
+        isOpen={Boolean(reportTarget)}
+        providerName={reportTarget?.providerName || ''}
+        itemLabel={reportTarget?.itemLabel || ''}
+        onClose={() => setReportTarget(null)}
+        onSubmitReport={handleSubmitReport}
+      />
 
       {toast ? (
         <div
@@ -407,7 +546,7 @@ export default function App() {
 
       <BottomNav
         activeView={activeView}
-        bookedCount={activeBookedCount}
+        bookedCount={recordedCount}
         onSelectTripPlan={() => handleNavigate('plan')}
         onSelectBookings={() => handleNavigate('bookings')}
         onSelectBudget={handleSelectBudget}

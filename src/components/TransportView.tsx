@@ -1,159 +1,140 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { formatINR } from '../data/tripData';
-import type { SyncState } from '../hooks/useSyncTimer';
-import type { BookingTarget, DestinationCatalog, TripEstimate, TripPlan } from '../types/travel';
-import { TransportCard } from './BookingCards';
+import { formatShortDate, TRANSPORT_CLASS_LABELS } from '../data/tripData';
+import type {
+  AvailabilityStatus,
+  LiveOffer,
+  ManualBookingNote,
+  ProviderHandoff,
+  TripPlan,
+} from '../types/travel';
+import { evaluateOfferStatus } from '../utils/freshness';
+import { buildBusHandoffs, buildTrainHandoffs } from '../utils/providers';
 import { FilterTabs, type FilterTabItem } from './FilterTabs';
-import { SyncBar } from './SyncBar';
-import { PlaceAutocomplete } from './PlaceAutocomplete';
-
-type TransportFilter = 'all' | 'bus' | 'train' | 'available';
+import { LastCheckedBar } from './LastCheckedBar';
+import { LiveOfferCard } from './LiveOfferCard';
+import { ProviderHandoffCard } from './ProviderHandoffCard';
 
 interface TransportViewProps {
   activePlan: TripPlan;
-  catalog: DestinationCatalog;
-  estimate: TripEstimate;
-  sync: SyncState;
-  bookedIds: string[];
-  onOpenBooking: (target: BookingTarget) => void;
-  onUpdateRoute: (origin: string, dest: string) => void;
+  currentFingerprint: string;
+  liveOffers: LiveOffer[];
+  providerStatuses: Record<string, AvailabilityStatus>;
+  lastCheckedAt: string | null;
+  isChecking: boolean;
+  manualNotes: ManualBookingNote[];
+  onRefreshCheck: () => void;
+  onRecordReference: (handoff: ProviderHandoff) => void;
+  onReportIssue: (providerName: string, itemLabel: string) => void;
+  onProviderOpened: (providerName: string) => void;
   onBack: () => void;
 }
 
+type ModeFilter = 'all' | 'train' | 'gov_bus' | 'private_bus';
+
+const MODE_TABS: FilterTabItem<ModeFilter>[] = [
+  { id: 'all', label: 'All Intercity' },
+  { id: 'train', label: 'IRCTC Trains' },
+  { id: 'gov_bus', label: 'KSRTC Buses' },
+  { id: 'private_bus', label: 'Private Buses' },
+];
+
 export function TransportView({
   activePlan,
-  catalog,
-  estimate,
-  sync,
-  bookedIds,
-  onOpenBooking,
-  onUpdateRoute,
+  currentFingerprint,
+  liveOffers,
+  providerStatuses,
+  lastCheckedAt,
+  isChecking,
+  manualNotes,
+  onRefreshCheck,
+  onRecordReference,
+  onReportIssue,
+  onProviderOpened,
   onBack,
 }: TransportViewProps) {
-  const [filter, setFilter] = useState<TransportFilter>('all');
-  const [originDraft, setOriginDraft] = useState(activePlan.origin);
-  const [destDraft, setDestDraft] = useState(activePlan.dest);
+  const [filter, setFilter] = useState<ModeFilter>('all');
 
-  const availableCount = catalog.transports.filter((t) => t.available).length;
-  const fullCount = catalog.transports.length - availableCount;
+  const handoffs = useMemo(
+    () => [...buildTrainHandoffs(activePlan), ...buildBusHandoffs(activePlan)],
+    [activePlan]
+  );
 
-  const tabs: FilterTabItem<TransportFilter>[] = [
-    { id: 'all', label: `All (${catalog.transports.length})` },
-    { id: 'bus', label: 'Buses' },
-    { id: 'train', label: 'Trains' },
-    { id: 'available', label: 'Available Only' },
-  ];
+  const visibleHandoffs = handoffs.filter((h) => filter === 'all' || h.category === filter);
+  const visibleOffers = liveOffers.filter(
+    (o) =>
+      (o.category === 'train' || o.category === 'gov_bus' || o.category === 'private_bus') &&
+      (filter === 'all' || o.category === filter)
+  );
 
-  const filtered = catalog.transports.filter((item) => {
-    if (filter === 'bus') return item.mode === 'bus';
-    if (filter === 'train') return item.mode === 'train';
-    if (filter === 'available') return item.available;
-    return true;
-  });
-
-  const handleSearch = (e: FormEvent) => {
-    e.preventDefault();
-    const nextOrigin = originDraft.trim() || activePlan.origin;
-    const nextDest = destDraft.trim() || activePlan.dest;
-    onUpdateRoute(nextOrigin, nextDest);
-    sync.triggerSync();
-  };
+  const noteFor = (h: ProviderHandoff) =>
+    manualNotes.find(
+      (n) => n.planId === activePlan.id && n.providerName === h.providerName && n.category === h.category
+    );
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Route Search Context Card */}
-      <section
-        aria-labelledby="transit-search-heading"
-        className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 lg:p-5 flex flex-col gap-3.5"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1 text-light-primary dark:text-dark-primary hover:underline font-label text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary rounded"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Trip Plan</span>
-          </button>
-          <span className="font-mono text-[12px] font-medium tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Est: {formatINR(estimate.transit)} round-trip
-          </span>
-        </div>
-
+    <div className="flex flex-col gap-4 max-w-3xl mx-auto">
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back to Trip Plan"
+          className="w-9 h-9 inline-flex items-center justify-center rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shrink-0"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+        </button>
         <div>
-          <h2
-            id="transit-search-heading"
-            className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface"
-          >
-            Bus &amp; Train Search
-          </h2>
-          <p className="font-body text-[12px] leading-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-            Compare comfort, fare, and live ticket availability from starting point to destination.
+          <h1 className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+            Intercity Bus &amp; Train Search
+          </h1>
+          <p className="font-body text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {activePlan.origin}
+            {activePlan.originHub ? ` (${activePlan.originHub})` : ''} → {activePlan.dest}
+            {activePlan.destHub ? ` (${activePlan.destHub})` : ''} ·{' '}
+            {formatShortDate(activePlan.departureDate)} · {TRANSPORT_CLASS_LABELS[activePlan.preferredClass]}
           </p>
         </div>
+      </div>
 
-        <form onSubmit={handleSearch} className="flex flex-col lg:flex-row lg:items-end gap-2.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
-            <PlaceAutocomplete
-              label="Starting Point"
-              value={originDraft}
-              onChange={setOriginDraft}
-              placeholder="Search starting city..."
-              excludeName={destDraft}
-            />
-            <PlaceAutocomplete
-              label="Destination"
-              value={destDraft}
-              onChange={setDestDraft}
-              placeholder="Search destination..."
-              excludeName={originDraft}
-            />
-          </div>
-          <button
-            type="submit"
-            className="w-full lg:w-auto lg:px-5 py-2 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors font-label text-[14px] font-semibold whitespace-nowrap min-h-[40px]"
-          >
-            Check Ticket Availability
-          </button>
-        </form>
-
-        <SyncBar sync={sync} />
-      </section>
+      <LastCheckedBar
+        lastCheckedAt={lastCheckedAt}
+        isChecking={isChecking}
+        onRefresh={onRefreshCheck}
+      />
 
       <FilterTabs
-        ariaLabel="Filter intercity transport"
-        items={tabs}
+        ariaLabel="Filter intercity transport providers"
+        items={MODE_TABS}
         activeId={filter}
         onChange={setFilter}
       />
 
-      <section aria-labelledby="results-heading" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="results-heading"
-            className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
-          >
-            {activePlan.origin} → {activePlan.dest}
-          </h3>
-          <span className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-            {availableCount} Available · {fullCount} Full
-          </span>
-        </div>
+      <div className="flex flex-col gap-3">
+        {visibleOffers.map((offer) => (
+          <LiveOfferCard
+            key={offer.id}
+            offer={offer}
+            status={evaluateOfferStatus(offer, currentFingerprint)}
+            onReportIssue={onReportIssue}
+          />
+        ))}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filtered.map((item) => (
-            <TransportCard
-              key={item.id}
-              item={item}
-              showModeIcon
-              bookedText="Ticket Booked ✓"
-              isBooked={bookedIds.includes(item.id)}
-              onBook={(t) => onOpenBooking({ kind: 'transport', item: t })}
-            />
-          ))}
-        </div>
-      </section>
+        {visibleHandoffs.map((handoff) => (
+          <ProviderHandoffCard
+            key={handoff.providerId}
+            handoff={handoff}
+            status={
+              providerStatuses[handoff.providerId] ||
+              (lastCheckedAt ? 'Provider unavailable' : 'Not checked')
+            }
+            lastCheckedAt={lastCheckedAt}
+            manualNote={noteFor(handoff)}
+            onRecordReference={onRecordReference}
+            onReportIssue={onReportIssue}
+            onProviderOpened={onProviderOpened}
+          />
+        ))}
+      </div>
     </div>
   );
 }
