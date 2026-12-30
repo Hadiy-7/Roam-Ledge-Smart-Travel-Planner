@@ -86,9 +86,10 @@ export function StaysView({
       <div className="flex items-start gap-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-3 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
         <Info className="w-4 h-4 mt-0.5 shrink-0 text-light-primary dark:text-dark-primary" aria-hidden="true" />
         <p className="leading-[18px]">
-          No unverified properties, room counts, ratings, or phone numbers are displayed. Only
-          verified phone numbers with their official source are shown when supplied by an authorized
-          provider. A call link is a request to contact the property, not a reservation.
+          No unverified properties, room counts, ratings, or phone numbers are displayed. Places /
+          business-listing data does not count as live room inventory. Only verified phone numbers
+          with their official source are shown when supplied by an authorized provider—a call link
+          is a request to contact the property, not a reservation.
         </p>
       </div>
 

@@ -16,6 +16,7 @@ export const EMPTY_BUDGET_ASSUMPTIONS: BudgetAssumptions = {
   mealsPerPersonDayEstimate: null,
   attractionFeesEstimate: null,
   taxesAndFeesEstimate: null,
+  contingencyEstimate: null,
 };
 
 export const TRANSPORT_CLASS_LABELS: Record<TransportClassPreference, string> = {
@@ -63,6 +64,30 @@ export function getDefaultDates(offsetStartDays = 7, nights = 2): {
   };
 }
 
+export const LEGACY_DEFAULT_BUDGET = 6500;
+
+/**
+ * Migrates saved trip budgets: clears the old automatic ₹6,500 demo default only when
+ * the user has not explicitly marked it as user-entered. Preserves any custom budget or
+ * an explicitly user-saved ₹6,500.
+ */
+export function migrateLegacyBudget(raw: {
+  budget?: number | null;
+  budgetIsUserSet?: boolean;
+}): { budget: number | null; budgetIsUserSet: boolean } {
+  const num = typeof raw.budget === 'number' && Number.isFinite(raw.budget) ? raw.budget : null;
+  if (num === null || num <= 0) {
+    return { budget: null, budgetIsUserSet: false };
+  }
+  if (num === LEGACY_DEFAULT_BUDGET && raw.budgetIsUserSet !== true) {
+    return { budget: null, budgetIsUserSet: false };
+  }
+  return {
+    budget: Math.round(Math.max(0, num)),
+    budgetIsUserSet: true,
+  };
+}
+
 export function normalizeTripPlan(raw: Partial<TripPlan> & { id: string }): TripPlan {
   const defaults = getDefaultDates();
   const travellers = Math.max(1, Math.min(20, Number(raw.travellers) || 1));
@@ -74,15 +99,20 @@ export function normalizeTripPlan(raw: Partial<TripPlan> & { id: string }): Trip
   const returnDate = raw.returnDate && raw.returnDate >= departureDate ? raw.returnDate : departureDate;
   const checkIn = raw.checkIn || departureDate;
   const checkOut = raw.checkOut && raw.checkOut >= checkIn ? raw.checkOut : returnDate >= checkIn ? returnDate : checkIn;
-  const dest = (raw.dest || '').trim() || 'Destination';
+  const dest = (raw.dest || '').trim();
+  const migratedBudget = migrateLegacyBudget(raw);
 
   return {
     id: raw.id,
-    name: raw.name || `${dest} Trip`,
+    name: raw.name || (dest ? `${dest} Trip` : 'Trip Plan'),
     origin: (raw.origin || '').trim(),
     originHub: (raw.originHub || '').trim(),
+    originBusStop: (raw.originBusStop || '').trim(),
+    originLocation: raw.originLocation ?? null,
     dest,
     destHub: (raw.destHub || '').trim(),
+    destBusStop: (raw.destBusStop || '').trim(),
+    destLocation: raw.destLocation ?? null,
     departureDate,
     departureTime: raw.departureTime || '21:00',
     returnDate,
@@ -96,7 +126,8 @@ export function normalizeTripPlan(raw: Partial<TripPlan> & { id: string }): Trip
     guests: Math.max(1, Math.min(20, Number(raw.guests) || computedTravellers)),
     rooms: Math.max(1, Math.min(10, Number(raw.rooms) || Math.ceil(computedTravellers / 2))),
     places: raw.places || '',
-    budget: Math.max(0, Number(raw.budget) || 0),
+    budget: migratedBudget.budget,
+    budgetIsUserSet: migratedBudget.budgetIsUserSet,
     foodPreferences: raw.foodPreferences || 'any',
     budgetAssumptions: {
       outboundEstimate: raw.budgetAssumptions?.outboundEstimate ?? null,
@@ -106,6 +137,7 @@ export function normalizeTripPlan(raw: Partial<TripPlan> & { id: string }): Trip
       mealsPerPersonDayEstimate: raw.budgetAssumptions?.mealsPerPersonDayEstimate ?? null,
       attractionFeesEstimate: raw.budgetAssumptions?.attractionFeesEstimate ?? null,
       taxesAndFeesEstimate: raw.budgetAssumptions?.taxesAndFeesEstimate ?? null,
+      contingencyEstimate: raw.budgetAssumptions?.contingencyEstimate ?? null,
     },
   };
 }

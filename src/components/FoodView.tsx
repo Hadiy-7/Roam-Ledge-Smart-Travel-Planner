@@ -62,9 +62,9 @@ export function FoodView({
       <div className="flex items-start gap-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-3 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
         <Info className="w-4 h-4 mt-0.5 shrink-0 text-light-primary dark:text-dark-primary" aria-hidden="true" />
         <p className="leading-[18px]">
-          RoamLedger does not fabricate restaurant names, ratings, or meal prices. Enter your daily
-          meal estimate in Budget &amp; Estimates and verify real places and menus directly on
-          Google Maps.
+          RoamLedger does not fabricate restaurant names, branch addresses, ratings, or meal prices.
+          Places data does not count as a current restaurant menu or pricing feed—enter your daily
+          meal estimate in Budget &amp; Estimates and verify details directly on Google Maps.
         </p>
       </div>
 

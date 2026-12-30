@@ -38,6 +38,7 @@ describe('computeBudgetSummary', () => {
         mealsPerPersonDayEstimate: 300, // 300 * 2 travellers * 3 days = 1800
         attractionFeesEstimate: 400,
         taxesAndFeesEstimate: null,
+        contingencyEstimate: 500,
       },
     });
     const fp = buildSearchFingerprint(plan);
@@ -63,13 +64,15 @@ describe('computeBudgetSummary', () => {
     assert.equal(summary.travelDays, 3);
     // Live quotes: outbound 1200 + quoted taxes 55 = 1255
     assert.equal(summary.liveQuotesTotal, 1255);
-    // User estimates: return 900 + stay 6000 + meals 1800 + attractions 400 = 9100
-    assert.equal(summary.userEstimatesTotal, 9100);
-    assert.equal(summary.plannedTotal, 10355);
+    // User estimates: return 900 + stay 6000 + meals 1800 + attractions 400 + contingency 500 = 9600
+    assert.equal(summary.userEstimatesTotal, 9600);
+    assert.equal(summary.plannedTotal, 10855);
     assert.deepEqual(summary.missingCategories, ['Local rides']);
     assert.equal(summary.hasOnlyPartialData, true);
     assert.equal(summary.isOverBudget, false);
-    assert.equal(summary.difference, 4645);
+    assert.equal(summary.isUnderBudget, true);
+    assert.equal(summary.difference, 4145);
+    assert.equal(summary.percentUsed, Math.round((10855 / 15000) * 100));
   });
 
   it('drops stale quotes and never treats missing categories as zero-cost live totals', () => {
@@ -107,5 +110,87 @@ describe('computeBudgetSummary', () => {
     assert.equal(summary.plannedTotal, 0);
     assert.equal(summary.missingCategories.length, 7);
     assert.equal(summary.hasOnlyPartialData, true);
+    assert.equal(summary.isUnderBudget, true);
+    assert.equal(summary.isOverBudget, false);
+  });
+
+  it('keeps estimate working with a blank budget and hides under/over status until entered', () => {
+    const plan = normalizeTripPlan({
+      id: 'plan-blank',
+      name: 'Blank Budget Plan',
+      origin: '',
+      dest: '',
+      departureDate: '2026-10-01',
+      returnDate: '2026-10-03', // 3 travel days
+      checkIn: '2026-10-01',
+      checkOut: '2026-10-03', // 2 nights
+      travellers: 2,
+      rooms: 1,
+      budget: null,
+      budgetAssumptions: {
+        outboundEstimate: 800,
+        returnEstimate: 800,
+        roomNightEstimate: 1200, // 2400
+        localRidesEstimate: null,
+        mealsPerPersonDayEstimate: 250, // 1500
+        attractionFeesEstimate: null,
+        taxesAndFeesEstimate: null,
+        contingencyEstimate: null,
+      },
+    });
+    assert.equal(plan.budget, null);
+    assert.equal(plan.budgetIsUserSet, false);
+    assert.equal(plan.origin, '');
+    assert.equal(plan.dest, '');
+
+    const fp = buildSearchFingerprint(plan);
+    const summary = computeBudgetSummary(plan, [], fp, Date.parse('2026-09-20T10:00:00.000Z'));
+    assert.equal(summary.plannedTotal, 5500);
+    assert.equal(summary.userEstimatesTotal, 5500);
+    assert.equal(summary.budgetTarget, null);
+    assert.equal(summary.difference, null);
+    assert.equal(summary.percentUsed, null);
+    assert.equal(summary.isOverBudget, false);
+    assert.equal(summary.isUnderBudget, false);
   });
 });
+
+describe('legacy budget migration', () => {
+  it('clears automatic ₹6,500 default only when not explicitly user-set', () => {
+    const legacy = normalizeTripPlan({
+      id: 'legacy-1',
+      origin: 'Kochi',
+      dest: 'Thrissur',
+      budget: 6500,
+    });
+    assert.equal(legacy.budget, null);
+    assert.equal(legacy.budgetIsUserSet, false);
+  });
+
+  it('preserves user-changed budgets and explicitly user-saved ₹6,500', () => {
+    const custom = normalizeTripPlan({
+      id: 'custom-1',
+      origin: 'Kochi',
+      dest: 'Madurai',
+      budget: 8000,
+    });
+    assert.equal(custom.budget, 8000);
+    assert.equal(custom.budgetIsUserSet, true);
+
+    const explicit6500 = normalizeTripPlan({
+      id: 'explicit-6500',
+      origin: 'Kochi',
+      dest: 'Madurai',
+      budget: 6500,
+      budgetIsUserSet: true,
+    });
+    assert.equal(explicit6500.budget, 6500);
+    assert.equal(explicit6500.budgetIsUserSet, true);
+
+    // Re-normalizing preserves the user-entered budget
+    const persisted = normalizeTripPlan(explicit6500);
+    assert.equal(persisted.budget, 6500);
+    assert.equal(persisted.budgetIsUserSet, true);
+  });
+});
+

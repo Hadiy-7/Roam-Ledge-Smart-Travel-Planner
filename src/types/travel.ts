@@ -31,7 +31,8 @@ export type BudgetCategoryKey =
   | 'rides'
   | 'meals'
   | 'attractions'
-  | 'taxes';
+  | 'taxes'
+  | 'contingency';
 
 export interface PassengerCategories {
   adults: number;
@@ -47,6 +48,27 @@ export interface BudgetAssumptions {
   mealsPerPersonDayEstimate: number | null;
   attractionFeesEstimate: number | null;
   taxesAndFeesEstimate: number | null;
+  contingencyEstimate: number | null;
+}
+
+export interface SavedLocationPoint {
+  label: string;
+  lat: number;
+  lng: number;
+  source: 'current_location' | 'map_pin' | 'map_search';
+  confirmedAt: string;
+  placeId?: string;
+}
+
+export interface NearbyTransitPlace {
+  id: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+  kind: 'train_station' | 'bus_stop';
+  verifiedStationCode?: string | null;
 }
 
 export interface TripPlan {
@@ -54,8 +76,12 @@ export interface TripPlan {
   name: string;
   origin: string;
   originHub: string;
+  originBusStop?: string;
+  originLocation?: SavedLocationPoint | null;
   dest: string;
   destHub: string;
+  destBusStop?: string;
+  destLocation?: SavedLocationPoint | null;
   departureDate: string;
   departureTime: string;
   returnDate: string;
@@ -69,7 +95,8 @@ export interface TripPlan {
   guests: number;
   rooms: number;
   places: string;
-  budget: number;
+  budget: number | null;
+  budgetIsUserSet?: boolean;
   foodPreferences: FoodPreference;
   budgetAssumptions: BudgetAssumptions;
 }
@@ -135,7 +162,7 @@ export interface SelectedLiveQuote {
   id: string;
   planId: string;
   fingerprint: string;
-  category: Exclude<BudgetCategoryKey, 'attractions'>;
+  category: Exclude<BudgetCategoryKey, 'attractions' | 'contingency'>;
   providerName: string;
   itemLabel: string;
   amount: number;
@@ -186,8 +213,9 @@ export interface BudgetSummary {
   plannedTotal: number;
   missingCategories: string[];
   hasOnlyPartialData: boolean;
-  budgetTarget: number;
-  difference: number;
-  percentUsed: number;
+  budgetTarget: number | null;
+  difference: number | null;
+  percentUsed: number | null;
   isOverBudget: boolean;
+  isUnderBudget: boolean;
 }

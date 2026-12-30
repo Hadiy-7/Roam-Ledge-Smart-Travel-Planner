@@ -10,12 +10,13 @@ import { EmptyPlanCard } from './components/EmptyPlanCard';
 import { FoodView } from './components/FoodView';
 import { Header } from './components/Header';
 import { ManualReferenceModal } from './components/ManualReferenceModal';
+import { MapsProvider } from './components/MapsProvider';
 import { ReportIssueModal } from './components/ReportIssueModal';
 import { RidesView } from './components/RidesView';
 import { StaysView } from './components/StaysView';
 import { TransportView } from './components/TransportView';
 import { TripPlanView } from './components/TripPlanView';
-import { DEFAULT_PLANS, normalizeTripPlan } from './data/tripData';
+import { DEFAULT_PLANS, migrateLegacyBudget, normalizeTripPlan } from './data/tripData';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { checkAuthorizedProviders, getInitialProviderStatuses } from './services/providerClient';
 import type {
@@ -36,6 +37,7 @@ import { buildSearchFingerprint } from './utils/freshness';
 const PRE_EXISTING_PLAN_IDS = new Set(['plan-pondy', 'plan-mysuru']);
 const DEFAULTS_REMOVED_FLAG = 'roamledger_defaults_removed_v1';
 const LEGACY_CLEANUP_FLAG = 'roamledger_mock_booking_removed_v1';
+const BUDGET_MIGRATION_FLAG = 'roamledger_budget_default_cleared_v1';
 
 export default function App() {
   const [theme, setTheme] = useLocalStorage<'light' | 'dark'>('roamledger_theme', 'light');
@@ -47,6 +49,7 @@ export default function App() {
 
   const [activeView, setActiveView] = useState<AppView>('plan');
   const [toast, setToast] = useState<string | null>(null);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   // Live provider check state (scoped strictly to current search fingerprint)
   const [adapterStatuses, setAdapterStatuses] = useState<ProviderAdapterStatus[]>(() =>
@@ -102,10 +105,30 @@ export default function App() {
         window.localStorage.removeItem('roamledger_booked_ids');
         window.localStorage.setItem(LEGACY_CLEANUP_FLAG, 'true');
       }
+
+      if (!window.localStorage.getItem(BUDGET_MIGRATION_FLAG)) {
+        window.localStorage.setItem(BUDGET_MIGRATION_FLAG, 'true');
+        setRawPlans((prev) =>
+          prev.map((p) => {
+            const migrated = migrateLegacyBudget(p);
+            return {
+              ...p,
+              budget: migrated.budget,
+              budgetIsUserSet: migrated.budgetIsUserSet,
+            };
+          })
+        );
+      }
     } catch {
       // ignore storage errors
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
   useEffect(() => {
@@ -388,61 +411,84 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body transition-colors duration-150">
-      <Header
-        isDark={isDark}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        activeView={activeView}
-        onNavigate={handleNavigate}
-        bookedCount={recordedCount}
-      />
+    <MapsProvider>
+      <div className="min-h-screen flex flex-col bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body transition-colors duration-150">
+        {mapsQuotaExceeded ? (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        ) : null}
 
-      <main className="flex-1 w-full max-w-md lg:max-w-6xl mx-auto px-4 lg:px-6 pt-4 lg:pt-6 pb-24 lg:pb-12">
-        {!activePlan || !budgetSummary ? (
-          <EmptyPlanCard onCreatePlan={handleCreatePlan} />
-        ) : (
-          <>
-            {activeView === 'plan' ? (
-              <TripPlanView
-                plans={plans}
-                activePlan={activePlan}
-                currentFingerprint={currentFingerprint}
-                budgetSummary={budgetSummary}
-                liveOffers={liveOffers}
-                providerStatuses={providerStatusesMap}
-                lastCheckedAt={lastCheckedAt}
-                isChecking={isChecking}
-                manualNotes={manualNotes}
-                onRefreshCheck={handleRefreshCheck}
-                onSelectPlan={handleSelectPlan}
-                onSavePlan={handleSavePlan}
-                onCreatePlan={handleCreatePlan}
-                onUpdatePlan={handleUpdatePlan}
-                onDeletePlan={handleDeletePlan}
-                onNavigate={handleNavigate}
-                onRecordReference={handleOpenRecordReference}
-                onReportIssue={handleOpenReportIssue}
-                onProviderOpened={handleProviderOpened}
-                budgetInputRef={budgetInputRef}
-              />
-            ) : null}
+        <Header
+          isDark={isDark}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          activeView={activeView}
+          onNavigate={handleNavigate}
+          bookedCount={recordedCount}
+        />
 
-            {activeView === 'transport' ? (
-              <TransportView
-                activePlan={activePlan}
-                currentFingerprint={currentFingerprint}
-                liveOffers={liveOffers}
-                providerStatuses={providerStatusesMap}
-                lastCheckedAt={lastCheckedAt}
-                isChecking={isChecking}
-                manualNotes={manualNotes}
-                onRefreshCheck={handleRefreshCheck}
-                onRecordReference={handleOpenRecordReference}
-                onReportIssue={handleOpenReportIssue}
-                onProviderOpened={handleProviderOpened}
-                onBack={() => handleNavigate('plan')}
-              />
-            ) : null}
+        <main className="flex-1 w-full max-w-md lg:max-w-6xl mx-auto px-4 lg:px-6 pt-4 lg:pt-6 pb-24 lg:pb-12">
+          {!activePlan || !budgetSummary ? (
+            <EmptyPlanCard
+              mapsQuotaExceeded={mapsQuotaExceeded}
+              onCreatePlan={handleCreatePlan}
+            />
+          ) : (
+            <>
+              {activeView === 'plan' ? (
+                <TripPlanView
+                  plans={plans}
+                  activePlan={activePlan}
+                  currentFingerprint={currentFingerprint}
+                  budgetSummary={budgetSummary}
+                  liveOffers={liveOffers}
+                  providerStatuses={providerStatusesMap}
+                  lastCheckedAt={lastCheckedAt}
+                  isChecking={isChecking}
+                  manualNotes={manualNotes}
+                  onRefreshCheck={handleRefreshCheck}
+                  onSelectPlan={handleSelectPlan}
+                  onSavePlan={handleSavePlan}
+                  onCreatePlan={handleCreatePlan}
+                  onUpdatePlan={handleUpdatePlan}
+                  onDeletePlan={handleDeletePlan}
+                  onNavigate={handleNavigate}
+                  onRecordReference={handleOpenRecordReference}
+                  onReportIssue={handleOpenReportIssue}
+                  onProviderOpened={handleProviderOpened}
+                  budgetInputRef={budgetInputRef}
+                  mapsQuotaExceeded={mapsQuotaExceeded}
+                />
+              ) : null}
+
+              {activeView === 'transport' ? (
+                <TransportView
+                  activePlan={activePlan}
+                  currentFingerprint={currentFingerprint}
+                  liveOffers={liveOffers}
+                  providerStatuses={providerStatusesMap}
+                  lastCheckedAt={lastCheckedAt}
+                  isChecking={isChecking}
+                  manualNotes={manualNotes}
+                  onRefreshCheck={handleRefreshCheck}
+                  onRecordReference={handleOpenRecordReference}
+                  onReportIssue={handleOpenReportIssue}
+                  onProviderOpened={handleProviderOpened}
+                  onBack={() => handleNavigate('plan')}
+                  mapsQuotaExceeded={mapsQuotaExceeded}
+                />
+              ) : null}
 
             {activeView === 'stays' ? (
               <StaysView
@@ -552,5 +598,6 @@ export default function App() {
         onSelectBudget={handleSelectBudget}
       />
     </div>
+    </MapsProvider>
   );
 }

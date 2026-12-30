@@ -45,13 +45,13 @@ export function BookingsView({
         </p>
       </div>
 
-      {/* Self-recorded references */}
+      {/* References added by you */}
       <section aria-labelledby="recorded-refs-heading" className="flex flex-col gap-2.5">
         <h2
           id="recorded-refs-heading"
           className="font-headline text-[16px] font-semibold text-light-on-surface dark:text-dark-on-surface"
         >
-          Self-Recorded Booking References ({planNotes.length})
+          References Added by You ({planNotes.length})
         </h2>
 
         {planNotes.length === 0 ? (
@@ -130,8 +130,8 @@ export function BookingsView({
                   </p>
                 ) : null}
                 <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Self-recorded on {formatTimestamp(note.recordedAt || null)} · Saved on this device ·
-                  Not verified by RoamLedger
+                  Reference added by you on {formatTimestamp(note.recordedAt || null)} · Saved on
+                  this device · Not provider-verified
                 </p>
               </li>
             ))}

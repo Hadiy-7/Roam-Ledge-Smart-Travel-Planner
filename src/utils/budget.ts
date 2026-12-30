@@ -208,6 +208,19 @@ export function computeBudgetSummary(
     });
   }
 
+  // Optional contingency buffer
+  const contingencyEst = positiveOrNull(a.contingencyEstimate);
+  lines.push({
+    key: 'contingency',
+    label: 'Contingency (optional)',
+    amount: contingencyEst,
+    source: contingencyEst !== null ? 'user_estimate' : 'missing',
+    detail:
+      contingencyEst !== null
+        ? 'Optional buffer added by you for unexpected costs'
+        : 'Optional buffer (none added)',
+  });
+
   const liveQuotesTotal = lines
     .filter((l) => l.source === 'live_quote' && l.amount !== null)
     .reduce((sum, l) => sum + (l.amount ?? 0), 0);
@@ -217,12 +230,19 @@ export function computeBudgetSummary(
     .reduce((sum, l) => sum + (l.amount ?? 0), 0);
 
   const plannedTotal = liveQuotesTotal + userEstimatesTotal;
-  const missingCategories = lines.filter((l) => l.source === 'missing').map((l) => l.label);
+  const missingCategories = lines
+    .filter((l) => l.source === 'missing' && l.key !== 'contingency')
+    .map((l) => l.label);
   const hasOnlyPartialData = missingCategories.length > 0 || userEstimatesTotal > 0;
 
-  const budgetTarget = Math.max(0, plan.budget || 0);
-  const difference = budgetTarget - plannedTotal;
-  const percentUsed = budgetTarget > 0 ? Math.round((plannedTotal / budgetTarget) * 100) : 0;
+  const rawBudget =
+    typeof plan.budget === 'number' && Number.isFinite(plan.budget) && plan.budget > 0
+      ? plan.budget
+      : null;
+  const difference = rawBudget !== null ? rawBudget - plannedTotal : null;
+  const percentUsed = rawBudget !== null ? Math.round((plannedTotal / rawBudget) * 100) : null;
+  const isOverBudget = rawBudget !== null && difference !== null && difference < 0;
+  const isUnderBudget = rawBudget !== null && difference !== null && difference >= 0;
 
   return {
     nights,
@@ -233,9 +253,10 @@ export function computeBudgetSummary(
     plannedTotal,
     missingCategories,
     hasOnlyPartialData,
-    budgetTarget,
+    budgetTarget: rawBudget,
     difference,
     percentUsed,
-    isOverBudget: budgetTarget > 0 && difference < 0,
+    isOverBudget,
+    isUnderBudget,
   };
 }

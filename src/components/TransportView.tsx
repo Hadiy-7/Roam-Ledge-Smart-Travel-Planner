@@ -13,6 +13,7 @@ import { buildBusHandoffs, buildTrainHandoffs } from '../utils/providers';
 import { FilterTabs, type FilterTabItem } from './FilterTabs';
 import { LastCheckedBar } from './LastCheckedBar';
 import { LiveOfferCard } from './LiveOfferCard';
+import { NationwideRailSearch } from './NationwideRailSearch';
 import { ProviderHandoffCard } from './ProviderHandoffCard';
 
 interface TransportViewProps {
@@ -28,6 +29,7 @@ interface TransportViewProps {
   onReportIssue: (providerName: string, itemLabel: string) => void;
   onProviderOpened: (providerName: string) => void;
   onBack: () => void;
+  mapsQuotaExceeded?: boolean;
 }
 
 type ModeFilter = 'all' | 'train' | 'gov_bus' | 'private_bus';
@@ -52,6 +54,7 @@ export function TransportView({
   onReportIssue,
   onProviderOpened,
   onBack,
+  mapsQuotaExceeded = false,
 }: TransportViewProps) {
   const [filter, setFilter] = useState<ModeFilter>('all');
 
@@ -108,6 +111,15 @@ export function TransportView({
         activeId={filter}
         onChange={setFilter}
       />
+
+      {filter === 'all' || filter === 'train' ? (
+        <NationwideRailSearch
+          activePlan={activePlan}
+          mapsQuotaExceeded={mapsQuotaExceeded}
+          onReportIssue={onReportIssue}
+          onProviderOpened={onProviderOpened}
+        />
+      ) : null}
 
       <div className="flex flex-col gap-3">
         {visibleOffers.map((offer) => (

@@ -7,7 +7,7 @@ interface BudgetBreakdownCardProps {
   summary: BudgetSummary;
   assumptions: BudgetAssumptions;
   budgetInputRef?: React.RefObject<HTMLInputElement | null>;
-  onUpdateBudgetTarget: (value: number) => void;
+  onUpdateBudgetTarget: (value: number | null) => void;
   onUpdateAssumptions: (patch: Partial<BudgetAssumptions>) => void;
 }
 
@@ -31,38 +31,49 @@ export function BudgetBreakdownCard({
   const inputClass =
     'w-full rounded px-2 py-1.5 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[12px] tabular-nums text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary';
 
+  const hasBudgetTarget = summary.budgetTarget !== null && summary.budgetTarget > 0;
+
   return (
     <section
       id="budget-section"
       aria-labelledby="budget-heading"
       className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3"
     >
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
             id="budget-heading"
             className="font-headline text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
           >
             Budget &amp; Estimates
           </h2>
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="font-mono text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              ₹
-            </span>
-            <input
-              ref={budgetInputRef}
-              id="budget-input"
-              type="number"
-              min={0}
-              step={100}
-              value={summary.budgetTarget}
-              onChange={(e) => onUpdateBudgetTarget(Math.max(0, parseInt(e.target.value, 10) || 0))}
-              aria-label="Your total budget target in rupees"
-              className="w-24 rounded px-2 py-1.5 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-right font-mono text-[13px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
-            />
-          </div>
+          <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Est. {formatINR(summary.plannedTotal)}
+          </span>
         </div>
+        <label className="flex items-center gap-1.5">
+          <span className="font-mono text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+            ₹
+          </span>
+          <input
+            ref={budgetInputRef}
+            id="budget-input"
+            type="number"
+            min={0}
+            step={100}
+            value={summary.budgetTarget ?? ''}
+            placeholder="Enter total budget (optional)"
+            onChange={(e) => {
+              const parsed = parseNullableNumber(e.target.value);
+              onUpdateBudgetTarget(parsed !== null && parsed > 0 ? parsed : null);
+            }}
+            aria-label="Your total budget target in rupees (optional)"
+            className="w-full rounded px-2.5 py-1.5 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[12px] font-semibold tabular-nums text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+          />
+        </label>
         <p className="font-body text-[12px] leading-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          {summary.travelDays} travel day{summary.travelDays === 1 ? '' : 's'} · {summary.nights}{' '}
+          night{summary.nights === 1 ? '' : 's'}.{' '}
           {summary.hasOnlyPartialData
             ? 'Not a confirmed provider total—includes estimates or missing prices.'
             : 'Based on fresh authorized provider quotes.'}
@@ -89,7 +100,7 @@ export function BudgetBreakdownCard({
         </div>
       </div>
 
-      {summary.budgetTarget > 0 ? (
+      {hasBudgetTarget && summary.difference !== null && summary.percentUsed !== null ? (
         <div
           className={`flex flex-col gap-1.5 px-2.5 py-2 rounded ${
             summary.isOverBudget
@@ -100,8 +111,8 @@ export function BudgetBreakdownCard({
           <div className="flex items-center justify-between gap-2 text-[12px]">
             <span className="font-label font-semibold tabular-nums">
               {summary.isOverBudget
-                ? `${formatINR(Math.abs(summary.difference))} over target`
-                : `${formatINR(summary.difference)} remaining vs. planned`}
+                ? `${formatINR(Math.abs(summary.difference))} over budget`
+                : `${formatINR(summary.difference)} under budget`}
             </span>
             <span className="font-mono font-semibold tabular-nums shrink-0">
               {summary.percentUsed}%
@@ -250,7 +261,7 @@ export function BudgetBreakdownCard({
               className={inputClass}
             />
           </label>
-          <label className="sm:col-span-2 flex flex-col gap-1">
+          <label className="flex flex-col gap-1">
             <span className="font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface">
               Estimated taxes &amp; fees (₹)
             </span>
@@ -262,6 +273,21 @@ export function BudgetBreakdownCard({
                 onUpdateAssumptions({ taxesAndFeesEstimate: parseNullableNumber(e.target.value) })
               }
               placeholder="Not set"
+              className={inputClass}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+              Contingency buffer (₹, optional)
+            </span>
+            <input
+              type="number"
+              min={0}
+              value={assumptions.contingencyEstimate ?? ''}
+              onChange={(e) =>
+                onUpdateAssumptions({ contingencyEstimate: parseNullableNumber(e.target.value) })
+              }
+              placeholder="Optional"
               className={inputClass}
             />
           </label>

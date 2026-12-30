@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bookmark, Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Bookmark, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   COMFORT_LABELS,
   EMPTY_BUDGET_ASSUMPTIONS,
@@ -15,12 +15,14 @@ import type {
   BudgetSummary,
   ComfortLevel,
   FoodPreference,
+  SavedLocationPoint,
   TransportClassPreference,
   TripPlan,
 } from '../types/travel';
+import { formatCoords, swapTripEndpoints } from '../utils/location';
 import { BudgetBreakdownCard } from './BudgetBreakdownCard';
+import { EndpointPickerField } from './EndpointPickerField';
 import { LastCheckedBar } from './LastCheckedBar';
-import { PlaceAutocomplete } from './PlaceAutocomplete';
 
 interface TripSetupPanelProps {
   plans: TripPlan[];
@@ -35,6 +37,7 @@ interface TripSetupPanelProps {
   onUpdatePlan: (id: string, patch: Partial<TripPlan>) => void;
   onDeletePlan: (id: string) => void;
   budgetInputRef?: React.RefObject<HTMLInputElement | null>;
+  mapsQuotaExceeded?: boolean;
 }
 
 export function TripSetupPanel({
@@ -50,17 +53,27 @@ export function TripSetupPanel({
   onUpdatePlan,
   onDeletePlan,
   budgetInputRef,
+  mapsQuotaExceeded = false,
 }: TripSetupPanelProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [justSaved, setJustSaved] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [originDraft, setOriginDraft] = useState(activePlan.origin);
   const [originHubDraft, setOriginHubDraft] = useState(activePlan.originHub);
+  const [originBusStopDraft, setOriginBusStopDraft] = useState(activePlan.originBusStop || '');
+  const [originLocationDraft, setOriginLocationDraft] = useState<SavedLocationPoint | null>(
+    activePlan.originLocation ?? null
+  );
   const [destDraft, setDestDraft] = useState(activePlan.dest);
   const [destHubDraft, setDestHubDraft] = useState(activePlan.destHub);
+  const [destBusStopDraft, setDestBusStopDraft] = useState(activePlan.destBusStop || '');
+  const [destLocationDraft, setDestLocationDraft] = useState<SavedLocationPoint | null>(
+    activePlan.destLocation ?? null
+  );
   const [depDateDraft, setDepDateDraft] = useState(activePlan.departureDate);
   const [depTimeDraft, setDepTimeDraft] = useState(activePlan.departureTime);
   const [retDateDraft, setRetDateDraft] = useState(activePlan.returnDate);
@@ -80,8 +93,12 @@ export function TripSetupPanel({
   const syncDraftFromPlan = (plan: TripPlan) => {
     setOriginDraft(plan.origin);
     setOriginHubDraft(plan.originHub);
+    setOriginBusStopDraft(plan.originBusStop || '');
+    setOriginLocationDraft(plan.originLocation ?? null);
     setDestDraft(plan.dest);
     setDestHubDraft(plan.destHub);
+    setDestBusStopDraft(plan.destBusStop || '');
+    setDestLocationDraft(plan.destLocation ?? null);
     setDepDateDraft(plan.departureDate);
     setDepTimeDraft(plan.departureTime);
     setRetDateDraft(plan.returnDate);
@@ -97,6 +114,7 @@ export function TripSetupPanel({
     setRoomsDraft(plan.rooms);
     setPlacesDraft(plan.places);
     setFoodDraft(plan.foodPreferences);
+    setFormError(null);
   };
 
   useEffect(() => {
@@ -119,8 +137,12 @@ export function TripSetupPanel({
     setIsEditing(true);
     setOriginDraft('');
     setOriginHubDraft('');
+    setOriginBusStopDraft('');
+    setOriginLocationDraft(null);
     setDestDraft('');
     setDestHubDraft('');
+    setDestBusStopDraft('');
+    setDestLocationDraft(null);
     setDepDateDraft(defaults.departureDate);
     setDepTimeDraft('21:00');
     setRetDateDraft(defaults.returnDate);
@@ -136,6 +158,42 @@ export function TripSetupPanel({
     setRoomsDraft(1);
     setPlacesDraft('');
     setFoodDraft('any');
+    setFormError(null);
+  };
+
+  const handleSwapDrafts = () => {
+    const swapped = swapTripEndpoints({
+      origin: originDraft,
+      originHub: originHubDraft,
+      originBusStop: originBusStopDraft,
+      originLocation: originLocationDraft,
+      dest: destDraft,
+      destHub: destHubDraft,
+      destBusStop: destBusStopDraft,
+      destLocation: destLocationDraft,
+    });
+    setOriginDraft(swapped.origin);
+    setOriginHubDraft(swapped.originHub);
+    setOriginBusStopDraft(swapped.originBusStop || '');
+    setOriginLocationDraft(swapped.originLocation ?? null);
+    setDestDraft(swapped.dest);
+    setDestHubDraft(swapped.destHub);
+    setDestBusStopDraft(swapped.destBusStop || '');
+    setDestLocationDraft(swapped.destLocation ?? null);
+  };
+
+  const handleSwapActivePlan = () => {
+    const swapped = swapTripEndpoints({
+      origin: activePlan.origin,
+      originHub: activePlan.originHub,
+      originBusStop: activePlan.originBusStop,
+      originLocation: activePlan.originLocation ?? null,
+      dest: activePlan.dest,
+      destHub: activePlan.destHub,
+      destBusStop: activePlan.destBusStop,
+      destLocation: activePlan.destLocation ?? null,
+    });
+    onUpdatePlan(activePlan.id, swapped);
   };
 
   const handleToggleEdit = () => {
@@ -150,8 +208,13 @@ export function TripSetupPanel({
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const o = originDraft.trim() || activePlan.origin || 'Origin';
-    const d = destDraft.trim() || activePlan.dest || 'Destination';
+    const o = originDraft.trim();
+    const d = destDraft.trim();
+    if (!o || !d) {
+      setFormError('Please enter or select both a starting point and a destination.');
+      return;
+    }
+    setFormError(null);
     const safeRet = retDateDraft >= depDateDraft ? retDateDraft : depDateDraft;
     const safeOut = checkOutDraft >= checkInDraft ? checkOutDraft : checkInDraft;
     const adults = Math.max(1, Math.min(15, adultsDraft));
@@ -162,8 +225,12 @@ export function TripSetupPanel({
     const payload: Omit<TripPlan, 'id' | 'name'> = {
       origin: o,
       originHub: originHubDraft.trim(),
+      originBusStop: originBusStopDraft.trim(),
+      originLocation: originLocationDraft,
       dest: d,
       destHub: destHubDraft.trim(),
+      destBusStop: destBusStopDraft.trim(),
+      destLocation: destLocationDraft,
       departureDate: depDateDraft,
       departureTime: depTimeDraft,
       returnDate: safeRet,
@@ -177,7 +244,8 @@ export function TripSetupPanel({
       guests: Math.max(1, Math.min(20, guestsDraft)),
       rooms: Math.max(1, Math.min(10, roomsDraft)),
       places: placesDraft.trim(),
-      budget: activePlan.budget,
+      budget: isCreatingNew ? null : activePlan.budget,
+      budgetIsUserSet: isCreatingNew ? false : activePlan.budgetIsUserSet,
       foodPreferences: foodDraft,
       budgetAssumptions: isCreatingNew ? { ...EMPTY_BUDGET_ASSUMPTIONS } : activePlan.budgetAssumptions,
     };
@@ -307,7 +375,8 @@ export function TripSetupPanel({
                     {plan.name || `${plan.dest} Trip`}
                   </span>
                   <span className="block font-body text-[11px] leading-[15px] truncate tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {plan.origin} → {plan.dest} · {plan.travellers}T · {formatINR(plan.budget)}
+                    {plan.origin} → {plan.dest} · {plan.travellers}T
+                    {plan.budget !== null && plan.budget > 0 ? ` · ${formatINR(plan.budget)}` : ''}
                   </span>
                 </button>
                 <div className="flex items-center gap-1 shrink-0">
@@ -361,25 +430,55 @@ export function TripSetupPanel({
 
         {!isEditing ? (
           <div className="flex flex-col gap-2.5 text-[12px]">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                <span className="block text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  From
-                </span>
-                <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                  {activePlan.origin}
-                  {activePlan.originHub ? ` (${activePlan.originHub})` : ''}
-                </span>
+            <div className="flex flex-col gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                  <span className="block text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    From
+                  </span>
+                  <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                    {activePlan.origin}
+                    {activePlan.originHub ? ` (${activePlan.originHub})` : ''}
+                  </span>
+                  {activePlan.originBusStop ? (
+                    <span className="block text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      Bus stop: {activePlan.originBusStop}
+                    </span>
+                  ) : null}
+                  {activePlan.originLocation ? (
+                    <span className="block font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      Pin: {formatCoords(activePlan.originLocation.lat, activePlan.originLocation.lng, 3)}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                  <span className="block text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    To
+                  </span>
+                  <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                    {activePlan.dest}
+                    {activePlan.destHub ? ` (${activePlan.destHub})` : ''}
+                  </span>
+                  {activePlan.destBusStop ? (
+                    <span className="block text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      Bus stop: {activePlan.destBusStop}
+                    </span>
+                  ) : null}
+                  {activePlan.destLocation ? (
+                    <span className="block font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      Pin: {formatCoords(activePlan.destLocation.lat, activePlan.destLocation.lng, 3)}
+                    </span>
+                  ) : null}
+                </div>
               </div>
-              <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                <span className="block text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  To
-                </span>
-                <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                  {activePlan.dest}
-                  {activePlan.destHub ? ` (${activePlan.destHub})` : ''}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={handleSwapActivePlan}
+                className="self-end inline-flex items-center gap-1 px-2 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+              >
+                <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+                <span>Swap origin &amp; destination</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -435,39 +534,89 @@ export function TripSetupPanel({
           </div>
         ) : (
           <form onSubmit={handleFormSubmit} className="flex flex-col gap-2.5">
-            <PlaceAutocomplete
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSwapDrafts}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+              >
+                <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+                <span>Swap</span>
+              </button>
+            </div>
+            <EndpointPickerField
               label="Starting Point"
+              endpointRole="origin"
               value={originDraft}
-              onChange={setOriginDraft}
+              onChangeValue={setOriginDraft}
+              location={originLocationDraft}
+              onChangeLocation={setOriginLocationDraft}
+              hubValue={originHubDraft}
+              onSelectNearbyStation={(st) => setOriginHubDraft(st.verifiedStationCode || st.name)}
+              busStopValue={originBusStopDraft}
+              onSelectBusStop={setOriginBusStopDraft}
+              placeholder="Search starting city..."
               excludeName={destDraft}
+              allowCurrentLocation
+              mapsQuotaExceeded={mapsQuotaExceeded}
             />
             <input
               type="text"
               aria-label="Origin station or airport"
               value={originHubDraft}
               onChange={(e) => setOriginHubDraft(e.target.value)}
-              placeholder="Origin station / airport (optional)"
+              placeholder="Origin station code / name (optional)"
               className={inputClass}
             />
-            <PlaceAutocomplete
+            <input
+              type="text"
+              aria-label="Origin bus boarding stop"
+              value={originBusStopDraft}
+              onChange={(e) => setOriginBusStopDraft(e.target.value)}
+              placeholder="Origin bus boarding stop (optional)"
+              className={inputClass}
+            />
+            <EndpointPickerField
               label="Destination"
+              endpointRole="dest"
               value={destDraft}
-              onChange={setDestDraft}
+              onChangeValue={setDestDraft}
               onSelectPlace={(place) => {
                 if (place.highlights && (isCreatingNew || !placesDraft.trim())) {
                   setPlacesDraft(place.highlights);
                 }
               }}
+              location={destLocationDraft}
+              onChangeLocation={setDestLocationDraft}
+              hubValue={destHubDraft}
+              onSelectNearbyStation={(st) => setDestHubDraft(st.verifiedStationCode || st.name)}
+              busStopValue={destBusStopDraft}
+              onSelectBusStop={setDestBusStopDraft}
+              placeholder="Search destination..."
               excludeName={originDraft}
+              mapsQuotaExceeded={mapsQuotaExceeded}
             />
             <input
               type="text"
               aria-label="Destination station or airport"
               value={destHubDraft}
               onChange={(e) => setDestHubDraft(e.target.value)}
-              placeholder="Destination station / airport (optional)"
+              placeholder="Destination station code / name (optional)"
               className={inputClass}
             />
+            <input
+              type="text"
+              aria-label="Destination bus drop-off stop"
+              value={destBusStopDraft}
+              onChange={(e) => setDestBusStopDraft(e.target.value)}
+              placeholder="Destination bus drop-off stop (optional)"
+              className={inputClass}
+            />
+            {formError ? (
+              <p role="alert" className="rounded px-2.5 py-1.5 bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container text-[11px] font-label font-semibold">
+                {formError}
+              </p>
+            ) : null}
 
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1">
@@ -576,7 +725,12 @@ export function TripSetupPanel({
         summary={budgetSummary}
         assumptions={activePlan.budgetAssumptions}
         budgetInputRef={budgetInputRef}
-        onUpdateBudgetTarget={(budget) => onUpdatePlan(activePlan.id, { budget })}
+        onUpdateBudgetTarget={(budget) =>
+          onUpdatePlan(activePlan.id, {
+            budget,
+            budgetIsUserSet: budget !== null && budget > 0,
+          })
+        }
         onUpdateAssumptions={handleUpdateAssumptions}
       />
     </div>

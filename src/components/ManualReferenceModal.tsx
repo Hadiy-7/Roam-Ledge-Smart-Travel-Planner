@@ -94,8 +94,9 @@ export function ManualReferenceModal({
         </div>
 
         <p className="rounded px-3 py-2 bg-light-surface-container-low dark:bg-dark-surface-container font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          Only record a reference after you complete payment on the official provider site. Saved on
-          this device only—RoamLedger does not verify bookings with {providerName}.
+          Only record a reference after you complete payment on the official provider site. It will
+          be labelled &ldquo;Reference added by you&rdquo; and saved on this device—it is not
+          provider-verified by {providerName} or RoamLedger.
         </p>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">

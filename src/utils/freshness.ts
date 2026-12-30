@@ -9,8 +9,16 @@ export function buildSearchFingerprint(plan: TripPlan): string {
   const normalized = {
     origin: plan.origin.trim().toLowerCase(),
     originHub: plan.originHub.trim().toLowerCase(),
+    originBusStop: (plan.originBusStop || '').trim().toLowerCase(),
+    originCoords: plan.originLocation
+      ? `${plan.originLocation.lat.toFixed(4)},${plan.originLocation.lng.toFixed(4)}`
+      : '',
     dest: plan.dest.trim().toLowerCase(),
     destHub: plan.destHub.trim().toLowerCase(),
+    destBusStop: (plan.destBusStop || '').trim().toLowerCase(),
+    destCoords: plan.destLocation
+      ? `${plan.destLocation.lat.toFixed(4)},${plan.destLocation.lng.toFixed(4)}`
+      : '',
     departureDate: plan.departureDate,
     departureTime: plan.departureTime,
     returnDate: plan.returnDate,

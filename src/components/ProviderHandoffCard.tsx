@@ -63,7 +63,7 @@ export function ProviderHandoffCard({
 
         <div className="text-right shrink-0">
           <span className="block font-label text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {isRecorded ? 'Self-recorded' : 'Not booked'}
+            {isRecorded ? 'Reference added by you' : 'Not booked'}
           </span>
           {lastCheckedAt && !isRouteOnly ? (
             <span className="block font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums mt-0.5">
@@ -88,7 +88,7 @@ export function ProviderHandoffCard({
                   : ''}
               </span>
               <span className="block font-body text-[11px] text-light-on-secondary-container/85 dark:text-dark-on-secondary-container/85">
-                Saved on this device · Not verified by RoamLedger
+                Reference added by you · Saved on this device · Not provider-verified
               </span>
             </div>
           </div>

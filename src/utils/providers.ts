@@ -77,8 +77,12 @@ export function buildTrainHandoffs(plan: TripPlan): ProviderHandoff[] {
 }
 
 export function buildBusHandoffs(plan: TripPlan): ProviderHandoff[] {
-  const originLabel = formatOriginLabel(plan);
-  const destLabel = formatDestLabel(plan);
+  const originLabel = plan.originBusStop?.trim()
+    ? `${plan.origin} (${plan.originBusStop.trim()})`
+    : formatOriginLabel(plan);
+  const destLabel = plan.destBusStop?.trim()
+    ? `${plan.dest} (${plan.destBusStop.trim()})`
+    : formatDestLabel(plan);
   const passengerSummary = buildPassengerSummary(plan);
   const isTrainOnlyClass =
     plan.preferredClass === 'sleeper' ||

@@ -44,6 +44,7 @@ interface TripPlanViewProps {
   onReportIssue: (providerName: string, itemLabel: string) => void;
   onProviderOpened: (providerName: string) => void;
   budgetInputRef?: React.RefObject<HTMLInputElement | null>;
+  mapsQuotaExceeded?: boolean;
 }
 
 const CATEGORY_TABS: FilterTabItem<PlanCategoryFilter>[] = [
@@ -75,6 +76,7 @@ export function TripPlanView({
   onReportIssue,
   onProviderOpened,
   budgetInputRef,
+  mapsQuotaExceeded = false,
 }: TripPlanViewProps) {
   const [filter, setFilter] = useState<PlanCategoryFilter>('all');
 
@@ -119,6 +121,7 @@ export function TripPlanView({
           onUpdatePlan={onUpdatePlan}
           onDeletePlan={onDeletePlan}
           budgetInputRef={budgetInputRef}
+          mapsQuotaExceeded={mapsQuotaExceeded}
         />
       </div>
 
