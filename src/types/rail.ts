@@ -1,4 +1,4 @@
-import type { AvailabilityStatus } from './travel';
+import type { AvailabilityStatus } from './travel.ts';
 
 export type RailClassCode = '1A' | '2A' | '3A' | '3E' | 'SL' | 'CC' | 'EC' | '2S' | 'FC' | 'GN';
 
@@ -85,6 +85,7 @@ export interface RailDirectTrainResult {
   operatingStatusLabel: string;
   stopsCount: number;
   segmentStops: RailTimetableStop[];
+  intermediateStopsFetched?: boolean;
   classes: RailClassCode[];
   selectedClassAvailability: RailFareAvailability;
   allAvailability: RailFareAvailability[];

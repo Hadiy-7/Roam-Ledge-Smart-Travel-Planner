@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -136,6 +136,18 @@ export function NationwideRailSearch({
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
+  const originTimerRef = useRef<number | null>(null);
+  const destTimerRef = useRef<number | null>(null);
+  const originReqSeqRef = useRef(0);
+  const destReqSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (originTimerRef.current !== null) window.clearTimeout(originTimerRef.current);
+      if (destTimerRef.current !== null) window.clearTimeout(destTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     getRailProviderStatus().then((res) => {
@@ -173,20 +185,38 @@ export function NationwideRailSearch({
     activePlan.preferredClass,
   ]);
 
-  const handleStationQuery = async (kind: 'origin' | 'dest', q: string) => {
-    if (statusInfo?.state !== 'connected' || q.trim().length < 2) {
-      if (kind === 'origin') setOriginSuggestions([]);
-      else setDestSuggestions([]);
+  const handleStationQuery = (kind: 'origin' | 'dest', q: string) => {
+    const timerRef = kind === 'origin' ? originTimerRef : destTimerRef;
+    const seqRef = kind === 'origin' ? originReqSeqRef : destReqSeqRef;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const trimmed = q.trim();
+    if (statusInfo?.state !== 'connected' || trimmed.length < 2) {
+      seqRef.current += 1;
+      if (kind === 'origin') {
+        setOriginSuggestions([]);
+        setShowOriginList(false);
+      } else {
+        setDestSuggestions([]);
+        setShowDestList(false);
+      }
       return;
     }
-    const res = await searchRailStations(q);
-    if (kind === 'origin') {
-      setOriginSuggestions(res.stations);
-      setShowOriginList(true);
-    } else {
-      setDestSuggestions(res.stations);
-      setShowDestList(true);
-    }
+    const requestId = ++seqRef.current;
+    timerRef.current = window.setTimeout(() => {
+      void searchRailStations(trimmed).then((res) => {
+        if (seqRef.current !== requestId) return;
+        if (kind === 'origin') {
+          setOriginSuggestions(res.stations);
+          setShowOriginList(res.stations.length > 0);
+        } else {
+          setDestSuggestions(res.stations);
+          setShowDestList(res.stations.length > 0);
+        }
+      });
+    }, 350);
   };
 
   const handleSearch = async (e: FormEvent) => {
@@ -274,8 +304,9 @@ export function NationwideRailSearch({
               Nationwide Indian Railways Search
             </h2>
             <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Search by exact station code across all stations covered by your connected authorized
-              rail provider. No station is silently substituted.
+              {statusInfo?.state === 'connected' && statusInfo.providerName
+                ? `Connected provider: ${statusInfo.providerName} · Search by exact station code. No station is silently substituted.`
+                : 'Search by exact station code across all stations covered by your connected authorized rail provider. No station is silently substituted.'}
             </p>
           </div>
         </div>
@@ -283,7 +314,9 @@ export function NationwideRailSearch({
           <StatusBadge
             status={
               statusInfo?.state === 'connected'
-                ? 'Available'
+                ? statusInfo.supportsFareAvailability
+                  ? 'Available'
+                  : 'Not checked'
                 : statusInfo?.state === 'error'
                   ? 'Provider unavailable'
                   : 'Not checked'
@@ -297,6 +330,12 @@ export function NationwideRailSearch({
         <div className="flex items-start gap-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-3 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-warning dark:text-dark-tertiary" aria-hidden="true" />
           <div className="flex flex-col gap-1">
+            {statusInfo?.providerName ? (
+              <p className="font-label font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Data source: {statusInfo.providerName}
+                {!statusInfo.supportsFareAvailability ? ' (timetable only)' : ''}
+              </p>
+            ) : null}
             <p className="leading-[17px]">{activeCoverage.message}</p>
             {activeCoverage.uncheckedStations.length > 0 ? (
               <p className="font-mono text-[11px]">
@@ -582,125 +621,168 @@ export function NationwideRailSearch({
               <StatusBadge
                 status={
                   searchResult.state === 'connected'
-                    ? 'Available'
+                    ? searchResult.fareAvailabilitySupported
+                      ? 'Available'
+                      : 'Not checked'
                     : 'Provider unavailable'
                 }
               />
             </div>
           </div>
 
-          {/* Filter controls */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-[11px] font-semibold">Journey</span>
-              <select
-                value={filters.journeyKind}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, journeyKind: e.target.value as RailJourneyFilter }));
-                  setPage(1);
-                }}
-                className={`${inputClass} py-1 text-[12px]`}
-              >
-                <option value="all">All journeys</option>
-                <option value="direct">Direct only</option>
-                <option value="connecting">Connecting</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-[11px] font-semibold">Departure</span>
-              <select
-                value={filters.departureWindow}
-                onChange={(e) => {
-                  setFilters((f) => ({
-                    ...f,
-                    departureWindow: e.target.value as RailDepartureWindow,
-                  }));
-                  setPage(1);
-                }}
-                className={`${inputClass} py-1 text-[12px]`}
-              >
-                {DEPARTURE_WINDOWS.map((w) => (
-                  <option key={w.value} value={w.value}>
-                    {w.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-[11px] font-semibold">Max hours</span>
-              <input
-                type="number"
-                min={1}
-                max={96}
-                placeholder="Any"
-                value={filters.maxDurationHours ?? ''}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
-                  setFilters((f) => ({
-                    ...f,
-                    maxDurationHours: raw ? Math.max(1, Number(raw)) : null,
-                  }));
-                  setPage(1);
-                }}
-                className={`${inputClass} py-1 text-[12px] font-mono tabular-nums`}
-              />
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-[11px] font-semibold">Train type</span>
-              <select
-                value={filters.trainType}
-                onChange={(e) => {
-                  setFilters((f) => ({
-                    ...f,
-                    trainType: e.target.value as RailTrainType | 'all',
-                  }));
-                  setPage(1);
-                }}
-                className={`${inputClass} py-1 text-[12px]`}
-              >
-                {TRAIN_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t === 'all' ? 'All types' : t}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-[11px] font-semibold">Sort by</span>
-              <select
-                value={filters.sortBy}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, sortBy: e.target.value as RailSortBy }));
-                  setPage(1);
-                }}
-                className={`${inputClass} py-1 text-[12px]`}
-              >
-                <option value="departure">Departure</option>
-                <option value="duration">Duration</option>
-                <option value="arrival">Arrival</option>
-              </select>
-            </label>
-          </div>
-
-          {directItems.length === 0 && connectionItems.length === 0 ? (
-            <div className="rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 text-[13px]">
-              <p className="font-title font-semibold text-light-on-surface dark:text-dark-on-surface">
-                {searchResult.state === 'connected'
-                  ? `No direct trains or verified connections found for ${searchResult.query.originCode} → ${searchResult.query.destCode} on ${searchResult.query.travelDate}.`
-                  : 'Live rail provider not connected—no trains shown.'}
-              </p>
-              <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
-                Re-enter exact stations ({searchResult.query.originCode} →{' '}
-                {searchResult.query.destCode}), date ({searchResult.query.travelDate}), passengers (
-                {searchResult.query.passengers}), class ({searchResult.query.classCode}), and quota (
-                {searchResult.query.quota}) directly on IRCTC.
-              </p>
+          {searchResult.state === 'error' ? (
+            <div
+              role="alert"
+              className="rounded bg-light-error-container dark:bg-dark-error-container border border-light-error/30 dark:border-dark-error/30 p-4 text-[13px] text-light-on-error-container dark:text-dark-on-error-container flex flex-col gap-2"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-title font-semibold">Unable to load train timetable</p>
+                  <p className="font-body text-[12px] mt-0.5">{searchResult.message}</p>
+                </div>
+              </div>
+              <div className="pt-1">
+                <a
+                  href="https://www.irctc.co.in/nget/train-search"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => onProviderOpened('IRCTC')}
+                  className="inline-flex items-center gap-1 font-label text-[12px] font-semibold underline"
+                >
+                  <span>Check on IRCTC</span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
+              </div>
             </div>
-          ) : null}
+          ) : (
+            <>
+              {/* Filter controls */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Journey</span>
+                  <select
+                    value={filters.journeyKind}
+                    onChange={(e) => {
+                      setFilters((f) => ({ ...f, journeyKind: e.target.value as RailJourneyFilter }));
+                      setPage(1);
+                    }}
+                    className={`${inputClass} py-1 text-[12px]`}
+                  >
+                    <option value="all">All journeys</option>
+                    <option value="direct">Direct only</option>
+                    <option value="connecting">Connecting</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Departure</span>
+                  <select
+                    value={filters.departureWindow}
+                    onChange={(e) => {
+                      setFilters((f) => ({
+                        ...f,
+                        departureWindow: e.target.value as RailDepartureWindow,
+                      }));
+                      setPage(1);
+                    }}
+                    className={`${inputClass} py-1 text-[12px]`}
+                  >
+                    {DEPARTURE_WINDOWS.map((w) => (
+                      <option key={w.value} value={w.value}>
+                        {w.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Max hours</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={96}
+                    placeholder="Any"
+                    value={filters.maxDurationHours ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      setFilters((f) => ({
+                        ...f,
+                        maxDurationHours: raw ? Math.max(1, Number(raw)) : null,
+                      }));
+                      setPage(1);
+                    }}
+                    className={`${inputClass} py-1 text-[12px] font-mono tabular-nums`}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Train type</span>
+                  <select
+                    value={filters.trainType}
+                    onChange={(e) => {
+                      setFilters((f) => ({
+                        ...f,
+                        trainType: e.target.value as RailTrainType | 'all',
+                      }));
+                      setPage(1);
+                    }}
+                    className={`${inputClass} py-1 text-[12px]`}
+                  >
+                    {TRAIN_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t === 'all' ? 'All types' : t}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Sort by</span>
+                  <select
+                    value={filters.sortBy}
+                    onChange={(e) => {
+                      setFilters((f) => ({ ...f, sortBy: e.target.value as RailSortBy }));
+                      setPage(1);
+                    }}
+                    className={`${inputClass} py-1 text-[12px]`}
+                  >
+                    <option value="departure">Departure</option>
+                    <option value="duration">Duration</option>
+                    <option value="arrival">Arrival</option>
+                  </select>
+                </label>
+              </div>
+
+              {directItems.length === 0 && connectionItems.length === 0 ? (
+                <div className="rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 text-[13px] flex flex-col gap-2">
+                  <p className="font-title font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    {searchResult.state === 'connected'
+                      ? searchResult.directTrains.length === 0 && searchResult.connections.length === 0
+                        ? `${searchResult.sourceName || 'Provider'} returned no direct trains for ${searchResult.query.originCode} → ${searchResult.query.destCode} on ${searchResult.query.travelDate}.`
+                        : 'No trains match your current filters.'
+                      : 'Live rail provider not connected—no trains shown.'}
+                  </p>
+                  <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Re-enter exact stations ({searchResult.query.originCode} →{' '}
+                    {searchResult.query.destCode}), date ({searchResult.query.travelDate}), passengers (
+                    {searchResult.query.passengers}), class ({searchResult.query.classCode}), and quota (
+                    {searchResult.query.quota}) directly on IRCTC.
+                  </p>
+                  <div>
+                    <a
+                      href="https://www.irctc.co.in/nget/train-search"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => onProviderOpened('IRCTC')}
+                      className="inline-flex items-center gap-1 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
+                    >
+                      <span>Check on IRCTC</span>
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
+                  </div>
+                </div>
+              ) : null}
 
           {/* Direct Trains */}
           {directItems.length > 0 ? (
@@ -725,7 +807,18 @@ export function NationwideRailSearch({
                           {train.trainType} · {train.operatingStatusLabel}
                         </span>
                       </div>
-                      <StatusBadge status={train.selectedClassAvailability.status} />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          Not booked
+                        </span>
+                        <StatusBadge
+                          status={
+                            train.classes.length === 0
+                              ? 'Not checked'
+                              : train.selectedClassAvailability.status
+                          }
+                        />
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 font-mono text-[12px] tabular-nums">
@@ -758,13 +851,29 @@ export function NationwideRailSearch({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
                       <span>
-                        {train.selectedClassAvailability.classCode} ({train.selectedClassAvailability.quota}):{' '}
-                        <strong>{train.selectedClassAvailability.availabilityLabel}</strong>
-                        {train.selectedClassAvailability.fareTotal !== null
-                          ? ` · ${formatINR(train.selectedClassAvailability.fareTotal)}`
-                          : ' · Fare: Not checked'}
+                        {train.classes.length === 0 ? (
+                          'Availability & fare: Not checked · verify class and fare on IRCTC'
+                        ) : (
+                          <>
+                            {train.selectedClassAvailability.classCode} ({train.selectedClassAvailability.quota}):{' '}
+                            <strong>{train.selectedClassAvailability.availabilityLabel}</strong>
+                            {train.selectedClassAvailability.fareTotal !== null
+                              ? ` · ${formatINR(train.selectedClassAvailability.fareTotal)}`
+                              : ' · Fare: Not checked'}
+                          </>
+                        )}
                       </span>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <a
+                          href="https://www.irctc.co.in/nget/train-search"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => onProviderOpened('IRCTC')}
+                          className="inline-flex items-center gap-1 font-label text-[11px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
+                        >
+                          <span>Check on IRCTC</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
                         <button
                           type="button"
                           onClick={() => setExpandedTrainId(isExpanded ? null : train.id)}
@@ -784,7 +893,7 @@ export function NationwideRailSearch({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 font-label text-[11px] text-light-primary dark:text-dark-primary hover:underline"
                           >
-                            <span>Source</span>
+                            <span>{train.sourceName}</span>
                             <ExternalLink className="w-3 h-3" aria-hidden="true" />
                           </a>
                         ) : null}
@@ -802,18 +911,35 @@ export function NationwideRailSearch({
                     </div>
 
                     {isExpanded ? (
-                      <ul className="mt-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant/60 divide-y divide-light-outline-variant/40 text-[11px]">
-                        {train.segmentStops.map((stop, idx) => (
-                          <li key={`${stop.stationCode}-${idx}`} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
-                            <span>
-                              <strong className="font-mono">{stop.stationCode}</strong> · {stop.stationName}
-                            </span>
-                            <span className="font-mono tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                              Arr {stop.arrivalTime || '—'} / Dep {stop.departureTime || '—'} (D{stop.dayOffset + 1})
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      <div className="mt-1 flex flex-col gap-1.5">
+                        <ul className="rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant/60 divide-y divide-light-outline-variant/40 text-[11px]">
+                          {train.segmentStops.map((stop, idx) => (
+                            <li key={`${stop.stationCode}-${idx}`} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                              <span>
+                                <strong className="font-mono">{stop.stationCode}</strong> · {stop.stationName}
+                              </span>
+                              <span className="font-mono tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                Arr {stop.arrivalTime || '—'} / Dep {stop.departureTime || '—'} (D{stop.dayOffset + 1})
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {train.intermediateStopsFetched === false ? (
+                          <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Intermediate halts ({Math.max(0, train.stopsCount - 2)}) are not fetched on this timetable endpoint.{' '}
+                            {safeSource ? (
+                              <a
+                                href={safeSource}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-light-primary dark:text-dark-primary underline font-semibold"
+                              >
+                                View route on {train.sourceName}
+                              </a>
+                            ) : null}
+                          </p>
+                        ) : null}
+                      </div>
                     ) : null}
                   </article>
                 );
@@ -891,6 +1017,8 @@ export function NationwideRailSearch({
               </button>
             </div>
           ) : null}
+            </>
+          )}
         </div>
       ) : null}
     </section>

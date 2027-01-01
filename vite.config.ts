@@ -49,19 +49,29 @@ export default defineConfig(({ mode }) => {
               return;
             }
             if (!req.url?.startsWith('/api/rail/')) return next();
-            const { buildRailStatus, fetchAuthorizedStations, fetchAuthorizedTrains } = await import(
-              './src/server/railAdapter.ts'
-            );
+            const {
+              buildRailStatus,
+              fetchAuthorizedStations,
+              fetchAuthorizedTrains,
+              readRailEnvConfig,
+            } = await import('./src/server/railAdapter.ts');
+            const mergedEnv: NodeJS.ProcessEnv = { ...env };
+            for (const [k, v] of Object.entries(process.env)) {
+              if (typeof v === 'string' && v.trim() !== '') {
+                mergedEnv[k] = v;
+              }
+            }
+            const railConfig = readRailEnvConfig(mergedEnv);
             const urlObj = new URL(req.url, 'http://localhost');
             res.setHeader('Content-Type', 'application/json');
 
             if (urlObj.pathname === '/api/rail/status') {
-              res.end(JSON.stringify(buildRailStatus()));
+              res.end(JSON.stringify(buildRailStatus(railConfig)));
               return;
             }
             if (urlObj.pathname === '/api/rail/stations') {
               const q = urlObj.searchParams.get('q') || '';
-              const data = await fetchAuthorizedStations(q);
+              const data = await fetchAuthorizedStations(q, railConfig);
               res.end(JSON.stringify(data));
               return;
             }
@@ -77,16 +87,19 @@ export default defineConfig(({ mode }) => {
               const allowedQuotas = new Set(['GN', 'TQ', 'LD', 'SS', 'PT', 'HP']);
               const rawClass = urlObj.searchParams.get('class') || 'all';
               const rawQuota = urlObj.searchParams.get('quota') || 'GN';
-              const data = await fetchAuthorizedTrains({
-                originCode,
-                originName,
-                destCode,
-                destName,
-                travelDate,
-                passengers,
-                classCode: (allowedClasses.has(rawClass) ? rawClass : 'all') as 'all',
-                quota: (allowedQuotas.has(rawQuota) ? rawQuota : 'GN') as 'GN',
-              });
+              const data = await fetchAuthorizedTrains(
+                {
+                  originCode,
+                  originName,
+                  destCode,
+                  destName,
+                  travelDate,
+                  passengers,
+                  classCode: (allowedClasses.has(rawClass) ? rawClass : 'all') as 'all',
+                  quota: (allowedQuotas.has(rawQuota) ? rawQuota : 'GN') as 'GN',
+                },
+                railConfig
+              );
               res.end(JSON.stringify(data));
               return;
             }

@@ -11,7 +11,7 @@ import type {
   RailSearchFilters,
   RailStation,
   RailTrainSchedule,
-} from '../types/rail';
+} from '../types/rail.ts';
 
 export const RAIL_CLASS_LABELS: Record<RailClassCode, string> = {
   '1A': 'AC First Class (1A)',
@@ -374,7 +374,13 @@ export function filterAndPaginateTrains(
         continue;
       }
       if (filters.trainType !== 'all' && d.trainType !== filters.trainType) continue;
-      if (filters.classCode !== 'all' && !d.classes.includes(filters.classCode)) continue;
+      if (
+        filters.classCode !== 'all' &&
+        d.classes.length > 0 &&
+        !d.classes.includes(filters.classCode)
+      ) {
+        continue;
+      }
       combined.push(d);
     }
   }

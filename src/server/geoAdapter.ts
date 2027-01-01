@@ -1,4 +1,4 @@
-import { isValidLatLng } from '../utils/location';
+import { isValidLatLng } from '../utils/location.ts';
 
 export interface ReverseGeocodeResponse {
   state: 'ok' | 'not_configured' | 'error' | 'quota_exceeded' | 'zero_results';

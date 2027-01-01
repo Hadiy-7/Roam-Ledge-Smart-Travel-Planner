@@ -1,4 +1,4 @@
-import type { NearbyTransitPlace, SavedLocationPoint, TripPlan } from '../types/travel';
+import type { NearbyTransitPlace, SavedLocationPoint, TripPlan } from '../types/travel.ts';
 
 export interface LatLngPoint {
   lat: number;

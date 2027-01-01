@@ -6,7 +6,7 @@ import type {
   RailStationsResponse,
   RailStatusResponse,
   RailTrainSchedule,
-} from '../types/rail';
+} from '../types/rail.ts';
 import {
   findDirectTrainsFromTimetables,
   isValidIsoDate,
@@ -14,11 +14,23 @@ import {
   resolveExactStation,
   searchStationsByQuery,
   validateConnectionItineraries,
-} from '../utils/railSearch';
+} from '../utils/railSearch.ts';
+
+import {
+  buildRailRadarStatus,
+  fetchRailRadarStations,
+  fetchRailRadarTrains,
+  isRailRadarOrigin,
+  RAILRADAR_ORIGIN,
+  RAILRADAR_PROVIDER_NAME,
+  type RailRadarOptions,
+} from './railRadarAdapter.ts';
 
 export interface RailEnvConfig {
   baseUrl?: string;
   apiKey?: string;
+  railRadarApiKey?: string;
+  providerKind?: string;
   apiHost?: string;
   providerName?: string;
   stationsPath?: string;
@@ -62,10 +74,33 @@ function safeRelativeApiPath(rawPath: string | undefined, fallback: string): str
   return trimmed;
 }
 
+export function isRailRadarConfig(config: RailEnvConfig): boolean {
+  return (
+    config.providerKind?.trim().toLowerCase() === 'railradar' ||
+    isRailRadarOrigin(config.baseUrl) ||
+    Boolean(config.railRadarApiKey && config.railRadarApiKey.trim())
+  );
+}
+
+function hasDisallowedRailRadarBase(config: RailEnvConfig): boolean {
+  return Boolean(
+    isRailRadarConfig(config) &&
+      config.baseUrl &&
+      config.baseUrl.trim() &&
+      !isRailRadarOrigin(config.baseUrl)
+  );
+}
+
+function resolveRailRadarKey(config: RailEnvConfig): string {
+  return (config.apiKey || config.railRadarApiKey || '').trim();
+}
+
 export function readRailEnvConfig(env: NodeJS.ProcessEnv = process.env): RailEnvConfig {
   return {
     baseUrl: env.RAIL_PROVIDER_BASE_URL,
     apiKey: env.RAIL_PROVIDER_API_KEY,
+    railRadarApiKey: env.RAILRADAR_API_KEY,
+    providerKind: env.RAIL_PROVIDER_KIND,
     apiHost: env.RAIL_PROVIDER_API_HOST,
     providerName: env.RAIL_PROVIDER_NAME || 'Authorized Indian Railways Partner',
     stationsPath: env.RAIL_PROVIDER_STATIONS_PATH || '/stations',
@@ -88,6 +123,21 @@ export function buildNotConnectedCoverage(uncheckedStations: string[] = [], unch
 }
 
 export function buildRailStatus(config: RailEnvConfig = readRailEnvConfig()): RailStatusResponse {
+  if (isRailRadarConfig(config)) {
+    if (hasDisallowedRailRadarBase(config)) {
+      return {
+        state: 'error',
+        providerName: RAILRADAR_PROVIDER_NAME,
+        supportsFareAvailability: false,
+        supportsConnections: false,
+        coverage: buildNotConnectedCoverage(),
+        checkedAt: new Date().toISOString(),
+        setupHint: `RailRadar API keys may only be sent to ${RAILRADAR_ORIGIN}. Update RAIL_PROVIDER_BASE_URL to ${RAILRADAR_ORIGIN}.`,
+      };
+    }
+    return buildRailRadarStatus(resolveRailRadarKey(config));
+  }
+
   const safeBase = validateUpstreamBaseUrl(config.baseUrl);
   const configured = Boolean(safeBase && config.apiKey && config.apiKey.trim());
   const checkedAt = new Date().toISOString();
@@ -140,8 +190,33 @@ function buildAuthHeaders(config: RailEnvConfig): Record<string, string> {
 
 export async function fetchAuthorizedStations(
   query: string,
-  config: RailEnvConfig = readRailEnvConfig()
+  config: RailEnvConfig = readRailEnvConfig(),
+  options: RailRadarOptions = {}
 ): Promise<RailStationsResponse> {
+  if (isRailRadarConfig(config)) {
+    if (hasDisallowedRailRadarBase(config)) {
+      return {
+        state: 'error',
+        stations: [],
+        totalMatched: 0,
+        directorySource: RAILRADAR_PROVIDER_NAME,
+        message: `RailRadar API key can only be sent to ${RAILRADAR_ORIGIN}. Check RAIL_PROVIDER_BASE_URL.`,
+      };
+    }
+    const rrKey = resolveRailRadarKey(config);
+    if (!rrKey) {
+      return {
+        state: 'not_connected',
+        stations: [],
+        totalMatched: 0,
+        directorySource: null,
+        message:
+          'Station directory not connected. Enter the exact Indian Railways station code and name manually—RoamLedger will not silently substitute a nearby station.',
+      };
+    }
+    return fetchRailRadarStations(query, rrKey, options);
+  }
+
   const safeBase = validateUpstreamBaseUrl(config.baseUrl);
   if (!safeBase || !config.apiKey) {
     return {
@@ -194,12 +269,51 @@ export async function fetchAuthorizedStations(
 
 export async function fetchAuthorizedTrains(
   query: RailSearchQuery,
-  config: RailEnvConfig = readRailEnvConfig()
+  config: RailEnvConfig = readRailEnvConfig(),
+  options: RailRadarOptions = {}
 ): Promise<RailSearchResponse> {
   const checkedAt = new Date().toISOString();
   const originCode = query.originCode.trim().toUpperCase();
   const destCode = query.destCode.trim().toUpperCase();
   const routeLabel = `${originCode || query.originName} → ${destCode || query.destName} (${query.travelDate})`;
+
+  if (isRailRadarConfig(config)) {
+    if (hasDisallowedRailRadarBase(config)) {
+      return {
+        state: 'error',
+        query: { ...query, originCode, destCode },
+        originResolved: null,
+        destResolved: null,
+        directTrains: [],
+        connections: [],
+        fareAvailabilitySupported: false,
+        checkedAt,
+        coverage: buildNotConnectedCoverage([originCode, destCode].filter(Boolean), [routeLabel]),
+        sourceName: RAILRADAR_PROVIDER_NAME,
+        sourceUrl: null,
+        message: `RailRadar API key can only be sent to ${RAILRADAR_ORIGIN}. Check RAIL_PROVIDER_BASE_URL.`,
+      };
+    }
+    const rrKey = resolveRailRadarKey(config);
+    if (!rrKey) {
+      return {
+        state: 'not_connected',
+        query: { ...query, originCode, destCode },
+        originResolved: null,
+        destResolved: null,
+        directTrains: [],
+        connections: [],
+        fareAvailabilitySupported: false,
+        checkedAt,
+        coverage: buildNotConnectedCoverage([originCode, destCode].filter(Boolean), [routeLabel]),
+        sourceName: null,
+        sourceUrl: null,
+        message:
+          'Live availability not connected—no trains, fares, or seat counts are fabricated. Configure an authorized Indian Railways data provider on the server or search directly on IRCTC.',
+      };
+    }
+    return fetchRailRadarTrains(query, rrKey, options);
+  }
 
   if (!isValidStationCode(originCode) || !isValidStationCode(destCode) || !isValidIsoDate(query.travelDate)) {
     return {
