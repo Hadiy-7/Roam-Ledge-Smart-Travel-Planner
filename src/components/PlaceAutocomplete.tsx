@@ -118,6 +118,11 @@ export function PlaceAutocomplete({
             aria-autocomplete="list"
             aria-expanded={isOpen}
             aria-controls={listId}
+            aria-activedescendant={
+              isOpen && suggestions.length > 0 && activeIndex < suggestions.length
+                ? `${listId}-opt-${activeIndex}`
+                : undefined
+            }
             autoComplete="off"
             value={value}
             placeholder={placeholder}
@@ -127,7 +132,7 @@ export function PlaceAutocomplete({
               setIsOpen(true);
             }}
             onKeyDown={handleKeyDown}
-            className="w-full rounded pl-8 pr-7 py-1.5 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-[14px] focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
+            className="w-full min-h-[44px] rounded pl-8 pr-9 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-[14px] focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
           />
           {value ? (
             <button
@@ -158,58 +163,58 @@ export function PlaceAutocomplete({
             suggestions.map((place, index) => {
               const isHighlighted = index === activeIndex;
               return (
-                <li key={`${place.name}-${place.state}`} role="option" aria-selected={isHighlighted}>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      selectSuggestion(place);
-                    }}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    className={`w-full px-3 py-2 flex items-start justify-between gap-2 text-left transition-colors ${
-                      isHighlighted
-                        ? 'bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container'
-                        : 'text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2 min-w-0">
-                      <MapPin className="w-3.5 h-3.5 mt-0.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <span className="block font-title text-[13px] leading-[17px] font-medium truncate">
-                          {renderHighlighted(place.name, value)}
-                        </span>
-                        <span className="block font-body text-[11px] leading-[15px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                          {place.state}
-                          {place.highlights ? ` · ${place.highlights.split(',')[0]}` : ''}
-                        </span>
-                      </div>
+                <li
+                  key={`${place.name}-${place.state}`}
+                  id={`${listId}-opt-${index}`}
+                  role="option"
+                  aria-selected={isHighlighted}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    selectSuggestion(place);
+                  }}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  className={`cursor-pointer w-full px-3 py-2.5 flex items-start justify-between gap-2 text-left transition-colors ${
+                    isHighlighted
+                      ? 'bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container'
+                      : 'text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container'
+                  }`}
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <MapPin className="w-3.5 h-3.5 mt-0.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <span className="block font-title text-[13px] leading-[17px] font-medium truncate">
+                        {renderHighlighted(place.name, value)}
+                      </span>
+                      <span className="block font-body text-[11px] leading-[15px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                        {place.state}
+                        {place.highlights ? ` · ${place.highlights.split(',')[0]}` : ''}
+                      </span>
                     </div>
-                    <span className="shrink-0 font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                      {place.kind}
-                    </span>
-                  </button>
+                  </div>
+                  <span className="shrink-0 font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                    {place.kind}
+                  </span>
                 </li>
               );
             })
           ) : (
-            <li className="px-3 py-2.5 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <li role="presentation" className="px-3 py-2.5 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
               No matching city in list.
             </li>
           )}
 
           {value.trim() && !hasExactMatch ? (
-            <li className="border-t border-light-outline-variant dark:border-dark-outline-variant mt-1 pt-1">
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  onChange(value.trim());
-                  setIsOpen(false);
-                }}
-                className="w-full px-3 py-2 text-left text-[12px] font-label font-semibold text-light-primary dark:text-dark-primary hover:bg-light-surface-container dark:hover:bg-dark-surface-container truncate"
-              >
-                Use &ldquo;{value.trim()}&rdquo;
-              </button>
+            <li
+              role="option"
+              aria-selected={false}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(value.trim());
+                setIsOpen(false);
+              }}
+              className="cursor-pointer border-t border-light-outline-variant dark:border-dark-outline-variant mt-1 px-3 py-2.5 text-left text-[12px] font-label font-semibold text-light-primary dark:text-dark-primary hover:bg-light-surface-container dark:hover:bg-dark-surface-container truncate"
+            >
+              Use &ldquo;{value.trim()}&rdquo;
             </li>
           ) : null}
         </ul>

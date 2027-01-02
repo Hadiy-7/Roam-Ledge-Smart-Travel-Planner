@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
   AdvancedMarker,
   Map as GoogleMap,
+  Marker,
   Pin,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { AlertCircle, Check, Loader2, MapPin, Search, X } from 'lucide-react';
+import { AlertCircle, Check, Loader2, MapPin, Search } from 'lucide-react';
 import { dispatchMapsQuotaExceeded, reverseGeocodeCoords } from '../services/geoClient';
+import { Modal } from './Modal';
 import type { SavedLocationPoint } from '../types/travel';
 import {
   createConfirmedLocation,
@@ -15,6 +17,7 @@ import {
   isMapsQuotaError,
   isValidLatLng,
 } from '../utils/location';
+import { MapsApiShell } from './MapsApiShell';
 import { isMapsApiConfigured } from './MapsProvider';
 
 interface MapLocationPickerModalProps {
@@ -28,6 +31,8 @@ interface MapLocationPickerModalProps {
 }
 
 const DEFAULT_INDIA_VIEW = { lat: 20.5937, lng: 78.9629 };
+const MAPS_MAP_ID =
+  (import.meta.env.VITE_GOOGLE_MAPS_MAP_ID as string | undefined)?.trim() || '';
 
 function MapViewportSync({ center, zoom }: { center: { lat: number; lng: number } | null; zoom: number }) {
   const map = useMap();
@@ -50,10 +55,12 @@ interface SearchBoxProps {
 
 function PlacesSearchInput({ onSelect, onError }: SearchBoxProps) {
   const placesLib = useMapsLibrary('places');
+  const listId = useId();
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<google.maps.places.AutocompleteSuggestion[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [showList, setShowList] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const lastFetchedKeyRef = useRef<string | null>(null);
   const onErrorRef = useRef(onError);
@@ -152,6 +159,32 @@ function PlacesSearchInput({ onSelect, onError }: SearchBoxProps) {
     }
   };
 
+  const selectable = suggestions.filter((s) => Boolean(s.placePrediction));
+  const safeActiveIndex = selectable.length > 0 ? Math.min(activeIndex, selectable.length - 1) : 0;
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!showList && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && selectable.length > 0) {
+      setShowList(true);
+      return;
+    }
+    if (!showList || selectable.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % selectable.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + selectable.length) % selectable.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      void handleChoose(selectable[safeActiveIndex]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setShowList(false);
+    }
+  };
+
   return (
     <div className="relative">
       <div className="relative">
@@ -161,15 +194,24 @@ function PlacesSearchInput({ onSelect, onError }: SearchBoxProps) {
         />
         <input
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showList && selectable.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={
+            showList && selectable.length > 0 ? `${listId}-opt-${safeActiveIndex}` : undefined
+          }
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
+            setActiveIndex(0);
             setShowList(true);
           }}
-          onFocus={() => suggestions.length > 0 && setShowList(true)}
+          onFocus={() => selectable.length > 0 && setShowList(true)}
+          onKeyDown={handleKeyDown}
           placeholder="Search city, neighbourhood, or landmark on map..."
           aria-label="Search on map"
-          className="w-full rounded pl-9 pr-9 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-[13px] focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+          className="w-full min-h-[44px] rounded pl-9 pr-9 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-[13px] focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
         />
         {isLoading ? (
           <Loader2
@@ -179,28 +221,35 @@ function PlacesSearchInput({ onSelect, onError }: SearchBoxProps) {
         ) : null}
       </div>
 
-      {showList && suggestions.length > 0 ? (
+      {showList && selectable.length > 0 ? (
         <ul
+          id={listId}
           role="listbox"
           aria-label="Map place suggestions"
           className="absolute left-0 right-0 top-full mt-1 z-50 max-h-52 overflow-y-auto rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-lg py-1"
         >
-          {suggestions.map((s) => {
-            const pred = s.placePrediction;
-            if (!pred) return null;
+          {selectable.map((s, idx) => {
+            const pred = s.placePrediction!;
+            const isHighlighted = idx === safeActiveIndex;
             return (
-              <li key={pred.placeId || pred.text.text}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    void handleChoose(s);
-                  }}
-                  className="w-full px-3 py-2 text-left text-[12px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-secondary-container dark:hover:bg-dark-secondary-container flex items-start gap-2"
-                >
-                  <MapPin className="w-3.5 h-3.5 mt-0.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
-                  <span className="truncate">{pred.text.text}</span>
-                </button>
+              <li
+                key={pred.placeId || pred.text.text}
+                id={`${listId}-opt-${idx}`}
+                role="option"
+                aria-selected={isHighlighted}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  void handleChoose(s);
+                }}
+                onMouseEnter={() => setActiveIndex(idx)}
+                className={`cursor-pointer w-full px-3 py-2.5 text-left text-[12px] flex items-start gap-2 ${
+                  isHighlighted
+                    ? 'bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container'
+                    : 'text-light-on-surface dark:text-dark-on-surface hover:bg-light-secondary-container/60 dark:hover:bg-dark-secondary-container/60'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5 mt-0.5 text-light-primary dark:text-dark-primary shrink-0" aria-hidden="true" />
+                <span className="truncate">{pred.text.text}</span>
               </li>
             );
           })}
@@ -254,10 +303,21 @@ export function MapLocationPickerModal({
     }
   }, [isOpen, initialLocation, initialLabel]);
 
+  const geoAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      geoAbortRef.current?.abort();
+    };
+  }, []);
+
   const handleReverseGeocode = useCallback(async (lat: number, lng: number) => {
+    geoAbortRef.current?.abort();
+    const controller = new AbortController();
+    geoAbortRef.current = controller;
     setIsGeocoding(true);
     setErrorMsg(null);
-    const res = await reverseGeocodeCoords(lat, lng);
+    const res = await reverseGeocodeCoords(lat, lng, controller.signal);
+    if (controller.signal.aborted) return;
     setIsGeocoding(false);
     if (res.state === 'ok') {
       setResolvedLabel(res.label || res.formattedAddress || '');
@@ -302,34 +362,16 @@ export function MapLocationPickerModal({
   const canConfirm = Boolean(pin && isValidLatLng(pin.lat, pin.lng) && resolvedLabel.trim().length > 0);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="map-picker-heading"
+    <Modal
+      isOpen={isOpen}
+      title={title}
+      subtitle="Search a place or tap the map to drop a pin, then review and confirm before applying."
+      closeLabel="Close map picker"
+      maxWidthClass="max-w-2xl"
+      onClose={onClose}
     >
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-4 sm:p-5 flex flex-col gap-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2
-              id="map-picker-heading"
-              className="font-headline text-[18px] leading-[24px] font-semibold text-light-on-surface dark:text-dark-on-surface"
-            >
-              {title}
-            </h2>
-            <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Search a place or tap the map to drop a pin, then review and confirm before applying.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close map picker"
-            className="w-8 h-8 rounded inline-flex items-center justify-center hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
+      <MapsApiShell>
+      <div className="flex flex-col gap-3.5">
 
         {mapsConfigured ? (
           <>
@@ -337,22 +379,25 @@ export function MapLocationPickerModal({
 
             <div className="relative w-full h-[300px] sm:h-[340px] rounded-md overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container">
               <GoogleMap
-                mapId="DEMO_MAP_ID"
+                mapId={MAPS_MAP_ID || undefined}
                 defaultCenter={DEFAULT_INDIA_VIEW}
                 defaultZoom={5}
                 gestureHandling="greedy"
                 disableDefaultUI={false}
                 streetViewControl={false}
                 mapTypeControl={false}
-                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
                 onClick={handleMapClick}
                 className="w-full h-full"
               >
                 <MapViewportSync center={viewportCenter} zoom={viewportZoom} />
                 {pin ? (
-                  <AdvancedMarker position={pin} title={resolvedLabel || 'Selected pin'}>
-                    <Pin background="#006a5b" borderColor="#004d40" glyphColor="#ffffff" />
-                  </AdvancedMarker>
+                  MAPS_MAP_ID ? (
+                    <AdvancedMarker position={pin} title={resolvedLabel || 'Selected pin'}>
+                      <Pin background="#006a5b" borderColor="#004d40" glyphColor="#ffffff" />
+                    </AdvancedMarker>
+                  ) : (
+                    <Marker position={pin} title={resolvedLabel || 'Selected pin'} />
+                  )
                 ) : null}
               </GoogleMap>
               {!pin ? (
@@ -371,8 +416,8 @@ export function MapLocationPickerModal({
               </p>
               <p className="font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 {mapsQuotaExceeded
-                  ? 'Google Maps Platform quota has been reached. Close this modal and use manual text or station code search.'
-                  : 'Google Maps API key is not configured. Close this modal to use manual text or exact station code search.'}
+                  ? 'Google Maps Platform quota has been reached. Close this modal and use manual city or place search.'
+                  : 'Google Maps API key is not configured. Close this modal to use manual city or place search.'}
               </p>
             </div>
           </div>
@@ -434,7 +479,7 @@ export function MapLocationPickerModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[13px] font-semibold min-h-[38px]"
+            className="px-3.5 py-2 rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[13px] font-semibold min-h-[44px]"
           >
             Use manual search
           </button>
@@ -453,13 +498,14 @@ export function MapLocationPickerModal({
                 })
               );
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container font-label text-[13px] font-semibold min-h-[38px] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container font-label text-[13px] font-semibold min-h-[44px] disabled:opacity-50"
           >
             <Check className="w-4 h-4" aria-hidden="true" />
             <span>Confirm location</span>
           </button>
         </div>
       </div>
-    </div>
+      </MapsApiShell>
+    </Modal>
   );
 }

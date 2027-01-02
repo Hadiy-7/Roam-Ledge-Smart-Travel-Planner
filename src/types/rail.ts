@@ -179,6 +179,7 @@ export type RailProviderState = 'connected' | 'not_connected' | 'error';
 export interface RailStatusResponse {
   state: RailProviderState;
   providerName: string | null;
+  providerKind?: 'railradar' | 'generic';
   supportsFareAvailability: boolean;
   supportsConnections: boolean;
   coverage: RailCoverageReport;
@@ -196,6 +197,7 @@ export interface RailStationsResponse {
 
 export interface RailSearchResponse {
   state: RailProviderState;
+  providerKind?: 'railradar' | 'generic';
   query: RailSearchQuery;
   originResolved: RailStation | null;
   destResolved: RailStation | null;

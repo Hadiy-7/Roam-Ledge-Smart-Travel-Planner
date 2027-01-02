@@ -20,6 +20,15 @@ import type {
   TripPlan,
 } from '../types/travel';
 import { formatCoords, swapTripEndpoints } from '../utils/location';
+import {
+  applyTripDateChange,
+  formatRoomsLabel,
+  formatStaySummaryLabel,
+  isSameDayTrip,
+  MAX_ROOMS,
+  MIN_ROOMS,
+  parseRoomsInput,
+} from '../utils/tripDates';
 import { BudgetBreakdownCard } from './BudgetBreakdownCard';
 import { EndpointPickerField } from './EndpointPickerField';
 import { LastCheckedBar } from './LastCheckedBar';
@@ -63,14 +72,10 @@ export function TripSetupPanel({
   const [formError, setFormError] = useState<string | null>(null);
 
   const [originDraft, setOriginDraft] = useState(activePlan.origin);
-  const [originHubDraft, setOriginHubDraft] = useState(activePlan.originHub);
-  const [originBusStopDraft, setOriginBusStopDraft] = useState(activePlan.originBusStop || '');
   const [originLocationDraft, setOriginLocationDraft] = useState<SavedLocationPoint | null>(
     activePlan.originLocation ?? null
   );
   const [destDraft, setDestDraft] = useState(activePlan.dest);
-  const [destHubDraft, setDestHubDraft] = useState(activePlan.destHub);
-  const [destBusStopDraft, setDestBusStopDraft] = useState(activePlan.destBusStop || '');
   const [destLocationDraft, setDestLocationDraft] = useState<SavedLocationPoint | null>(
     activePlan.destLocation ?? null
   );
@@ -87,17 +92,14 @@ export function TripSetupPanel({
   const [checkOutDraft, setCheckOutDraft] = useState(activePlan.checkOut);
   const [guestsDraft, setGuestsDraft] = useState(activePlan.guests);
   const [roomsDraft, setRoomsDraft] = useState(activePlan.rooms);
+  const [roomsBeforeSameDay, setRoomsBeforeSameDay] = useState<number | null>(null);
   const [placesDraft, setPlacesDraft] = useState(activePlan.places);
   const [foodDraft, setFoodDraft] = useState<FoodPreference>(activePlan.foodPreferences);
 
   const syncDraftFromPlan = (plan: TripPlan) => {
     setOriginDraft(plan.origin);
-    setOriginHubDraft(plan.originHub);
-    setOriginBusStopDraft(plan.originBusStop || '');
     setOriginLocationDraft(plan.originLocation ?? null);
     setDestDraft(plan.dest);
-    setDestHubDraft(plan.destHub);
-    setDestBusStopDraft(plan.destBusStop || '');
     setDestLocationDraft(plan.destLocation ?? null);
     setDepDateDraft(plan.departureDate);
     setDepTimeDraft(plan.departureTime);
@@ -111,7 +113,8 @@ export function TripSetupPanel({
     setCheckInDraft(plan.checkIn);
     setCheckOutDraft(plan.checkOut);
     setGuestsDraft(plan.guests);
-    setRoomsDraft(plan.rooms);
+    setRoomsDraft(parseRoomsInput(plan.rooms, 0));
+    setRoomsBeforeSameDay(null);
     setPlacesDraft(plan.places);
     setFoodDraft(plan.foodPreferences);
     setFormError(null);
@@ -124,6 +127,29 @@ export function TripSetupPanel({
   }, [activePlan, isCreatingNew]);
 
   const placeChips = parsePlacesList(activePlan.places);
+  const activeSameDay = isSameDayTrip(activePlan.departureDate, activePlan.returnDate);
+  const draftSameDay = isSameDayTrip(depDateDraft, retDateDraft);
+
+  const handleDraftDateChange = (nextDep: string, nextRet: string) => {
+    const next = applyTripDateChange(
+      {
+        departureDate: depDateDraft,
+        returnDate: retDateDraft,
+        checkIn: checkInDraft,
+        checkOut: checkOutDraft,
+        rooms: roomsDraft,
+        roomsBeforeSameDay,
+      },
+      nextDep,
+      nextRet
+    );
+    setDepDateDraft(next.departureDate);
+    setRetDateDraft(next.returnDate);
+    setCheckInDraft(next.checkIn);
+    setCheckOutDraft(next.checkOut);
+    setRoomsDraft(next.rooms);
+    setRoomsBeforeSameDay(next.roomsBeforeSameDay);
+  };
 
   const handleSaveClick = () => {
     onSavePlan();
@@ -136,12 +162,8 @@ export function TripSetupPanel({
     setIsCreatingNew(true);
     setIsEditing(true);
     setOriginDraft('');
-    setOriginHubDraft('');
-    setOriginBusStopDraft('');
     setOriginLocationDraft(null);
     setDestDraft('');
-    setDestHubDraft('');
-    setDestBusStopDraft('');
     setDestLocationDraft(null);
     setDepDateDraft(defaults.departureDate);
     setDepTimeDraft('21:00');
@@ -156,6 +178,7 @@ export function TripSetupPanel({
     setCheckOutDraft(defaults.checkOut);
     setGuestsDraft(1);
     setRoomsDraft(1);
+    setRoomsBeforeSameDay(null);
     setPlacesDraft('');
     setFoodDraft('any');
     setFormError(null);
@@ -164,21 +187,13 @@ export function TripSetupPanel({
   const handleSwapDrafts = () => {
     const swapped = swapTripEndpoints({
       origin: originDraft,
-      originHub: originHubDraft,
-      originBusStop: originBusStopDraft,
       originLocation: originLocationDraft,
       dest: destDraft,
-      destHub: destHubDraft,
-      destBusStop: destBusStopDraft,
       destLocation: destLocationDraft,
     });
     setOriginDraft(swapped.origin);
-    setOriginHubDraft(swapped.originHub);
-    setOriginBusStopDraft(swapped.originBusStop || '');
     setOriginLocationDraft(swapped.originLocation ?? null);
     setDestDraft(swapped.dest);
-    setDestHubDraft(swapped.destHub);
-    setDestBusStopDraft(swapped.destBusStop || '');
     setDestLocationDraft(swapped.destLocation ?? null);
   };
 
@@ -216,7 +231,9 @@ export function TripSetupPanel({
     }
     setFormError(null);
     const safeRet = retDateDraft >= depDateDraft ? retDateDraft : depDateDraft;
-    const safeOut = checkOutDraft >= checkInDraft ? checkOutDraft : checkInDraft;
+    const sameDay = isSameDayTrip(depDateDraft, safeRet);
+    const safeOut =
+      sameDay ? '' : checkInDraft && checkOutDraft && checkOutDraft < checkInDraft ? checkInDraft : checkOutDraft;
     const adults = Math.max(1, Math.min(15, adultsDraft));
     const children = Math.max(0, Math.min(10, childrenDraft));
     const seniors = Math.max(0, Math.min(10, seniorsDraft));
@@ -224,12 +241,8 @@ export function TripSetupPanel({
 
     const payload: Omit<TripPlan, 'id' | 'name'> = {
       origin: o,
-      originHub: originHubDraft.trim(),
-      originBusStop: originBusStopDraft.trim(),
       originLocation: originLocationDraft,
       dest: d,
-      destHub: destHubDraft.trim(),
-      destBusStop: destBusStopDraft.trim(),
       destLocation: destLocationDraft,
       departureDate: depDateDraft,
       departureTime: depTimeDraft,
@@ -239,10 +252,10 @@ export function TripSetupPanel({
       passengerCategories: { adults, children, seniors },
       preferredClass: classDraft,
       comfortLevel: comfortDraft,
-      checkIn: checkInDraft,
-      checkOut: safeOut,
+      checkIn: sameDay ? '' : checkInDraft,
+      checkOut: sameDay ? '' : safeOut,
       guests: Math.max(1, Math.min(20, guestsDraft)),
-      rooms: Math.max(1, Math.min(10, roomsDraft)),
+      rooms: sameDay ? 0 : parseRoomsInput(roomsDraft, 0),
       places: placesDraft.trim(),
       budget: isCreatingNew ? null : activePlan.budget,
       budgetIsUserSet: isCreatingNew ? false : activePlan.budgetIsUserSet,
@@ -332,8 +345,7 @@ export function TripSetupPanel({
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
                       aria-label="Plan name"
-                      autoFocus
-                      className="flex-1 min-w-0 rounded px-2 py-1 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary font-body text-[12px]"
+                      className="flex-1 min-w-0 rounded px-2 py-2 min-h-[40px] bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary font-body text-[12px]"
                     />
                     <button
                       type="submit"
@@ -387,17 +399,17 @@ export function TripSetupPanel({
                       setRenameDraft(plan.name || `${plan.dest} Trip`);
                     }}
                     aria-label={`Rename ${plan.name || plan.dest}`}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    className="w-10 h-10 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant"
                   >
-                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Pencil className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onDeletePlan(plan.id)}
                     aria-label={`Delete ${plan.name || plan.dest}`}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
+                    className="w-10 h-10 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </li>
@@ -421,7 +433,7 @@ export function TripSetupPanel({
           <button
             type="button"
             onClick={handleToggleEdit}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[12px] font-semibold min-h-[30px]"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[12px] font-semibold min-h-[40px]"
           >
             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{isEditing ? 'Close' : 'Edit'}</span>
@@ -438,15 +450,9 @@ export function TripSetupPanel({
                   </span>
                   <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
                     {activePlan.origin}
-                    {activePlan.originHub ? ` (${activePlan.originHub})` : ''}
                   </span>
-                  {activePlan.originBusStop ? (
-                    <span className="block text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                      Bus stop: {activePlan.originBusStop}
-                    </span>
-                  ) : null}
                   {activePlan.originLocation ? (
-                    <span className="block font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                    <span className="block font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                       Pin: {formatCoords(activePlan.originLocation.lat, activePlan.originLocation.lng, 3)}
                     </span>
                   ) : null}
@@ -457,15 +463,9 @@ export function TripSetupPanel({
                   </span>
                   <span className="block font-title text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
                     {activePlan.dest}
-                    {activePlan.destHub ? ` (${activePlan.destHub})` : ''}
                   </span>
-                  {activePlan.destBusStop ? (
-                    <span className="block text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                      Bus stop: {activePlan.destBusStop}
-                    </span>
-                  ) : null}
                   {activePlan.destLocation ? (
-                    <span className="block font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                    <span className="block font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                       Pin: {formatCoords(activePlan.destLocation.lat, activePlan.destLocation.lng, 3)}
                     </span>
                   ) : null}
@@ -474,9 +474,9 @@ export function TripSetupPanel({
               <button
                 type="button"
                 onClick={handleSwapActivePlan}
-                className="self-end inline-flex items-center gap-1 px-2 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+                className="self-end inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface min-h-[40px]"
               >
-                <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+                <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Swap origin &amp; destination</span>
               </button>
             </div>
@@ -495,10 +495,12 @@ export function TripSetupPanel({
               </div>
               <div className="p-2 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
                 <span className="block text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Stay ({budgetSummary.nights} night{budgetSummary.nights === 1 ? '' : 's'})
+                  Stay ({formatStaySummaryLabel(budgetSummary.nights, activePlan.rooms, activeSameDay)})
                 </span>
                 <span className="block font-mono text-[11px] font-medium tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                  {activePlan.guests} guest{activePlan.guests === 1 ? '' : 's'} · {activePlan.rooms} room{activePlan.rooms === 1 ? '' : 's'}
+                  {activeSameDay
+                    ? '0 nights · no stay'
+                    : `${activePlan.guests} guest${activePlan.guests === 1 ? '' : 's'} · ${formatRoomsLabel(activePlan.rooms)}`}
                 </span>
               </div>
             </div>
@@ -538,9 +540,9 @@ export function TripSetupPanel({
               <button
                 type="button"
                 onClick={handleSwapDrafts}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface min-h-[40px]"
               >
-                <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+                <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Swap</span>
               </button>
             </div>
@@ -551,30 +553,10 @@ export function TripSetupPanel({
               onChangeValue={setOriginDraft}
               location={originLocationDraft}
               onChangeLocation={setOriginLocationDraft}
-              hubValue={originHubDraft}
-              onSelectNearbyStation={(st) => setOriginHubDraft(st.verifiedStationCode || st.name)}
-              busStopValue={originBusStopDraft}
-              onSelectBusStop={setOriginBusStopDraft}
               placeholder="Search starting city..."
               excludeName={destDraft}
               allowCurrentLocation
               mapsQuotaExceeded={mapsQuotaExceeded}
-            />
-            <input
-              type="text"
-              aria-label="Origin station or airport"
-              value={originHubDraft}
-              onChange={(e) => setOriginHubDraft(e.target.value)}
-              placeholder="Origin station code / name (optional)"
-              className={inputClass}
-            />
-            <input
-              type="text"
-              aria-label="Origin bus boarding stop"
-              value={originBusStopDraft}
-              onChange={(e) => setOriginBusStopDraft(e.target.value)}
-              placeholder="Origin bus boarding stop (optional)"
-              className={inputClass}
             />
             <EndpointPickerField
               label="Destination"
@@ -588,29 +570,9 @@ export function TripSetupPanel({
               }}
               location={destLocationDraft}
               onChangeLocation={setDestLocationDraft}
-              hubValue={destHubDraft}
-              onSelectNearbyStation={(st) => setDestHubDraft(st.verifiedStationCode || st.name)}
-              busStopValue={destBusStopDraft}
-              onSelectBusStop={setDestBusStopDraft}
               placeholder="Search destination..."
               excludeName={originDraft}
               mapsQuotaExceeded={mapsQuotaExceeded}
-            />
-            <input
-              type="text"
-              aria-label="Destination station or airport"
-              value={destHubDraft}
-              onChange={(e) => setDestHubDraft(e.target.value)}
-              placeholder="Destination station code / name (optional)"
-              className={inputClass}
-            />
-            <input
-              type="text"
-              aria-label="Destination bus drop-off stop"
-              value={destBusStopDraft}
-              onChange={(e) => setDestBusStopDraft(e.target.value)}
-              placeholder="Destination bus drop-off stop (optional)"
-              className={inputClass}
             />
             {formError ? (
               <p role="alert" className="rounded px-2.5 py-1.5 bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container text-[11px] font-label font-semibold">
@@ -621,7 +583,12 @@ export function TripSetupPanel({
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1">
                 <span className="font-label text-[11px] font-semibold">Departure Date</span>
-                <input type="date" value={depDateDraft} onChange={(e) => setDepDateDraft(e.target.value)} className={inputClass} />
+                <input
+                  type="date"
+                  value={depDateDraft}
+                  onChange={(e) => handleDraftDateChange(e.target.value, retDateDraft)}
+                  className={inputClass}
+                />
               </label>
               <label className="flex flex-col gap-1">
                 <span className="font-label text-[11px] font-semibold">Dep. Time</span>
@@ -629,7 +596,13 @@ export function TripSetupPanel({
               </label>
               <label className="flex flex-col gap-1">
                 <span className="font-label text-[11px] font-semibold">Return Date</span>
-                <input type="date" min={depDateDraft} value={retDateDraft} onChange={(e) => setRetDateDraft(e.target.value)} className={inputClass} />
+                <input
+                  type="date"
+                  min={depDateDraft}
+                  value={retDateDraft}
+                  onChange={(e) => handleDraftDateChange(depDateDraft, e.target.value)}
+                  className={inputClass}
+                />
               </label>
               <label className="flex flex-col gap-1">
                 <span className="font-label text-[11px] font-semibold">Ret. Time</span>
@@ -671,24 +644,46 @@ export function TripSetupPanel({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold">Check-in</span>
-                <input type="date" value={checkInDraft} onChange={(e) => setCheckInDraft(e.target.value)} className={inputClass} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold">Check-out</span>
-                <input type="date" min={checkInDraft} value={checkOutDraft} onChange={(e) => setCheckOutDraft(e.target.value)} className={inputClass} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold">Guests</span>
-                <input type="number" min={1} max={20} value={guestsDraft} onChange={(e) => setGuestsDraft(parseInt(e.target.value, 10) || 1)} className={inputClass} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold">Rooms</span>
-                <input type="number" min={1} max={10} value={roomsDraft} onChange={(e) => setRoomsDraft(parseInt(e.target.value, 10) || 1)} className={inputClass} />
-              </label>
-            </div>
+            {draftSameDay ? (
+              <p className="rounded px-2.5 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Same-day trip — no stay needed. Lodging cost will be ₹0.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Check-in</span>
+                  <input
+                    type="date"
+                    value={checkInDraft}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setCheckInDraft(v);
+                      if (checkOutDraft && checkOutDraft < v) setCheckOutDraft(v);
+                    }}
+                    className={inputClass}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Check-out</span>
+                  <input type="date" min={checkInDraft || undefined} value={checkOutDraft} onChange={(e) => setCheckOutDraft(e.target.value)} className={inputClass} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Guests</span>
+                  <input type="number" min={1} max={20} value={guestsDraft} onChange={(e) => setGuestsDraft(parseInt(e.target.value, 10) || 1)} className={inputClass} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] font-semibold">Rooms</span>
+                  <input
+                    type="number"
+                    min={MIN_ROOMS}
+                    max={MAX_ROOMS}
+                    value={roomsDraft}
+                    onChange={(e) => setRoomsDraft(parseRoomsInput(e.target.value, 0))}
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+            )}
 
             <label className="flex flex-col gap-1">
               <span className="font-label text-[11px] font-semibold">Places to visit</span>

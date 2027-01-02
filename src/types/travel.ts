@@ -75,11 +75,15 @@ export interface TripPlan {
   id: string;
   name: string;
   origin: string;
-  originHub: string;
+  /** @deprecated Legacy field retained only for passive compatibility with old saved plans. */
+  originHub?: string;
+  /** @deprecated Legacy field retained only for passive compatibility with old saved plans. */
   originBusStop?: string;
   originLocation?: SavedLocationPoint | null;
   dest: string;
-  destHub: string;
+  /** @deprecated Legacy field retained only for passive compatibility with old saved plans. */
+  destHub?: string;
+  /** @deprecated Legacy field retained only for passive compatibility with old saved plans. */
   destBusStop?: string;
   destLocation?: SavedLocationPoint | null;
   departureDate: string;

@@ -30,6 +30,9 @@ export const RAILRADAR_COVERAGE_MESSAGE =
 export const RAILRADAR_STATION_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const RAILRADAR_TIMETABLE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_CACHE_ENTRIES = 250;
+const DEFAULT_429_BACKOFF_MS = 30_000;
+const DEFAULT_5XX_BACKOFF_MS = 10_000;
+const MAX_BACKOFF_MS = 5 * 60_000;
 
 export interface RailRadarOptions {
   fetchImpl?: typeof fetch;
@@ -41,30 +44,77 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
+type TimetableCacheValue = {
+  originResolved: RailStation | null;
+  destResolved: RailStation | null;
+  directTrains: RailDirectTrainResult[];
+  checkedAt: string;
+};
+
 const stationCache = new Map<string, CacheEntry<RailStation[]>>();
-const timetableCache = new Map<
-  string,
-  CacheEntry<{
-    originResolved: RailStation | null;
-    destResolved: RailStation | null;
-    directTrains: RailDirectTrainResult[];
-    checkedAt: string;
-  }>
->();
+const timetableCache = new Map<string, CacheEntry<TimetableCacheValue>>();
+const inFlightStations = new Map<string, Promise<RailStationsResponse>>();
+const inFlightTimetables = new Map<string, Promise<RailSearchResponse>>();
+let railRadarBackoffUntilMs = 0;
 
 export function clearRailRadarCaches(): void {
   stationCache.clear();
   timetableCache.clear();
+  inFlightStations.clear();
+  inFlightTimetables.clear();
+  railRadarBackoffUntilMs = 0;
+}
+
+export function getRailRadarCacheStats(): {
+  stationEntries: number;
+  timetableEntries: number;
+  inFlightStations: number;
+  inFlightTimetables: number;
+  backoffUntilMs: number;
+} {
+  return {
+    stationEntries: stationCache.size,
+    timetableEntries: timetableCache.size,
+    inFlightStations: inFlightStations.size,
+    inFlightTimetables: inFlightTimetables.size,
+    backoffUntilMs: railRadarBackoffUntilMs,
+  };
+}
+
+function getCachedLru<T>(map: Map<string, CacheEntry<T>>, key: string, nowMs: number): T | null {
+  const hit = map.get(key);
+  if (!hit) return null;
+  if (nowMs >= hit.expiresAt) {
+    map.delete(key);
+    return null;
+  }
+  map.delete(key);
+  map.set(key, hit);
+  return hit.value;
 }
 
 function setBoundedCache<T>(map: Map<string, CacheEntry<T>>, key: string, value: T, expiresAt: number): void {
-  if (map.size >= MAX_CACHE_ENTRIES) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = map.keys().next().value;
     if (oldestKey !== undefined) {
       map.delete(oldestKey);
     }
   }
   map.set(key, { value, expiresAt });
+}
+
+function recordBackoffFromResponse(status: number, retryAfterHeader: string | null, nowMs: number): void {
+  if (status === 429) {
+    let waitMs = DEFAULT_429_BACKOFF_MS;
+    if (retryAfterHeader && /^\d+$/.test(retryAfterHeader.trim())) {
+      waitMs = Math.max(1000, Math.min(MAX_BACKOFF_MS, Number(retryAfterHeader.trim()) * 1000));
+    }
+    railRadarBackoffUntilMs = Math.max(railRadarBackoffUntilMs, nowMs + waitMs);
+  } else if (status >= 500) {
+    railRadarBackoffUntilMs = Math.max(railRadarBackoffUntilMs, nowMs + DEFAULT_5XX_BACKOFF_MS);
+  }
 }
 
 export function isRailRadarOrigin(rawUrl: string | undefined): boolean {
@@ -304,6 +354,7 @@ export function buildRailRadarStatus(apiKey: string | undefined, nowMs: number =
   return {
     state: 'connected',
     providerName: RAILRADAR_PROVIDER_NAME,
+    providerKind: 'railradar',
     supportsFareAvailability: false,
     supportsConnections: false,
     coverage: buildRailRadarCoverage(),
@@ -557,91 +608,115 @@ export async function fetchRailRadarStations(
 
   const nowMs = options.nowMs ? options.nowMs() : Date.now();
   const cacheKey = cleaned.toLowerCase();
-  const cached = stationCache.get(cacheKey);
-  if (cached && nowMs < cached.expiresAt) {
+  const cached = getCachedLru(stationCache, cacheKey, nowMs);
+  if (cached) {
     return {
       state: 'connected',
-      stations: cached.value,
-      totalMatched: cached.value.length,
+      stations: cached,
+      totalMatched: cached.length,
       directorySource: RAILRADAR_PROVIDER_NAME,
       message:
-        cached.value.length > 0
+        cached.length > 0
           ? `Loaded from ${RAILRADAR_PROVIDER_NAME} (cached).`
           : `No matching stations found on ${RAILRADAR_PROVIDER_NAME}.`,
     };
   }
 
-  const fetchImpl = options.fetchImpl || fetch;
-  const url = `${RAILRADAR_ORIGIN}/v1/lookup/search/stations?q=${encodeURIComponent(cleaned)}&limit=20`;
-
-  try {
-    const res = await fetchImpl(url, {
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${apiKey.trim()}`,
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-
-    let payload: unknown = null;
-    try {
-      payload = await res.json();
-    } catch {
-      payload = null;
-    }
-
-    const { code: errorCode, message: errorMessage } = extractApiError(payload);
-
-    if (!res.ok) {
-      return {
-        state: 'error',
-        stations: [],
-        totalMatched: 0,
-        directorySource: RAILRADAR_PROVIDER_NAME,
-        message: formatRailRadarHttpError(res.status, errorCode, errorMessage, apiKey),
-      };
-    }
-
-    if (payload && typeof payload === 'object' && (payload as RailRadarEnvelope<unknown>).success === false) {
-      const statusHint =
-        errorCode === 'STATION_NOT_FOUND'
-          ? 404
-          : errorCode === 'PLAN_UPGRADE_REQUIRED'
-            ? 403
-            : 400;
-      return {
-        state: 'error',
-        stations: [],
-        totalMatched: 0,
-        directorySource: RAILRADAR_PROVIDER_NAME,
-        message: formatRailRadarHttpError(statusHint, errorCode, errorMessage, apiKey),
-      };
-    }
-
-    const stations = mapRailRadarStationsPayload(payload);
-    setBoundedCache(stationCache, cacheKey, stations, nowMs + RAILRADAR_STATION_CACHE_TTL_MS);
-
-    return {
-      state: 'connected',
-      stations,
-      totalMatched: stations.length,
-      directorySource: RAILRADAR_PROVIDER_NAME,
-      message:
-        stations.length > 0
-          ? `Loaded from ${RAILRADAR_PROVIDER_NAME}.`
-          : `No matching stations found on ${RAILRADAR_PROVIDER_NAME}.`,
-    };
-  } catch (err) {
+  if (nowMs < railRadarBackoffUntilMs) {
+    const retrySec = Math.max(1, Math.ceil((railRadarBackoffUntilMs - nowMs) / 1000));
     return {
       state: 'error',
       stations: [],
       totalMatched: 0,
       directorySource: RAILRADAR_PROVIDER_NAME,
-      message: isTimeoutError(err)
-        ? 'RailRadar station search timed out. Please try again or enter the exact station code.'
-        : 'Unable to reach RailRadar station search right now.',
+      message: `RailRadar rate limit or temporary error backoff active. Retry in ${retrySec}s.`,
     };
   }
+
+  const pending = inFlightStations.get(cacheKey);
+  if (pending) {
+    return pending;
+  }
+
+  const fetchImpl = options.fetchImpl || fetch;
+  const url = `${RAILRADAR_ORIGIN}/v1/lookup/search/stations?q=${encodeURIComponent(cleaned)}&limit=20`;
+
+  const reqPromise = (async (): Promise<RailStationsResponse> => {
+    try {
+      const res = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${apiKey.trim()}`,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+
+      let payload: unknown = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+
+      const { code: errorCode, message: errorMessage } = extractApiError(payload);
+
+      if (!res.ok) {
+        recordBackoffFromResponse(res.status, res.headers.get('retry-after'), nowMs);
+        return {
+          state: 'error',
+          stations: [],
+          totalMatched: 0,
+          directorySource: RAILRADAR_PROVIDER_NAME,
+          message: formatRailRadarHttpError(res.status, errorCode, errorMessage, apiKey),
+        };
+      }
+
+      if (payload && typeof payload === 'object' && (payload as RailRadarEnvelope<unknown>).success === false) {
+        const statusHint =
+          errorCode === 'STATION_NOT_FOUND'
+            ? 404
+            : errorCode === 'PLAN_UPGRADE_REQUIRED'
+              ? 403
+              : 400;
+        return {
+          state: 'error',
+          stations: [],
+          totalMatched: 0,
+          directorySource: RAILRADAR_PROVIDER_NAME,
+          message: formatRailRadarHttpError(statusHint, errorCode, errorMessage, apiKey),
+        };
+      }
+
+      const stations = mapRailRadarStationsPayload(payload);
+      setBoundedCache(stationCache, cacheKey, stations, nowMs + RAILRADAR_STATION_CACHE_TTL_MS);
+
+      return {
+        state: 'connected',
+        stations,
+        totalMatched: stations.length,
+        directorySource: RAILRADAR_PROVIDER_NAME,
+        message:
+          stations.length > 0
+            ? `Loaded from ${RAILRADAR_PROVIDER_NAME}.`
+            : `No matching stations found on ${RAILRADAR_PROVIDER_NAME}.`,
+      };
+    } catch (err) {
+      return {
+        state: 'error',
+        stations: [],
+        totalMatched: 0,
+        directorySource: RAILRADAR_PROVIDER_NAME,
+        message: isTimeoutError(err)
+          ? 'RailRadar station search timed out. Please try again.'
+          : 'Unable to reach RailRadar station search right now.',
+      };
+    } finally {
+      inFlightStations.delete(cacheKey);
+    }
+  })();
+
+  inFlightStations.set(cacheKey, reqPromise);
+  return reqPromise;
 }
 
 export async function fetchRailRadarTrains(
@@ -674,18 +749,19 @@ export async function fetchRailRadarTrains(
 
   // Timetable cache is keyed strictly by origin+dest+date (not class/quota) to protect free-plan quota.
   const cacheKey = `${originCode}:${destCode}:${travelDate}`;
-  const cached = timetableCache.get(cacheKey);
-  if (cached && nowMs < cached.expiresAt) {
-    const bound = bindUncheckedPlaceholder(cached.value.directTrains, query.classCode, query.quota);
+  const cached = getCachedLru(timetableCache, cacheKey, nowMs);
+  if (cached) {
+    const bound = bindUncheckedPlaceholder(cached.directTrains, query.classCode, query.quota);
     return {
       state: 'connected',
+      providerKind: 'railradar',
       query: { ...query, originCode, destCode },
-      originResolved: cached.value.originResolved,
-      destResolved: cached.value.destResolved,
+      originResolved: cached.originResolved,
+      destResolved: cached.destResolved,
       directTrains: bound,
       connections: [],
       fareAvailabilitySupported: false,
-      checkedAt: cached.value.checkedAt,
+      checkedAt: cached.checkedAt,
       coverage: buildRailRadarCoverage(),
       sourceName: RAILRADAR_PROVIDER_NAME,
       sourceUrl: RAILRADAR_SITE_URL,
@@ -697,59 +773,158 @@ export async function fetchRailRadarTrains(
   }
 
   const checkedAt = new Date(nowMs).toISOString();
+  if (nowMs < railRadarBackoffUntilMs) {
+    const retrySec = Math.max(1, Math.ceil((railRadarBackoffUntilMs - nowMs) / 1000));
+    const msg = `RailRadar rate limit or temporary error backoff active. Retry in ${retrySec}s or check IRCTC directly.`;
+    return {
+      state: 'error',
+      query: { ...query, originCode, destCode },
+      originResolved: null,
+      destResolved: null,
+      directTrains: [],
+      connections: [],
+      fareAvailabilitySupported: false,
+      checkedAt,
+      coverage: {
+        isNationwide: false,
+        stationDirectoryCount: null,
+        directorySource: RAILRADAR_PROVIDER_NAME,
+        uncheckedStations: [originCode, destCode],
+        uncheckedRoutes: [routeLabel],
+        message: msg,
+      },
+      sourceName: RAILRADAR_PROVIDER_NAME,
+      sourceUrl: RAILRADAR_SITE_URL,
+      message: msg,
+    };
+  }
+
+  const pending = inFlightTimetables.get(cacheKey);
+  if (pending) {
+    const shared = await pending;
+    if (shared.state !== 'connected') return shared;
+    return {
+      ...shared,
+      query: { ...query, originCode, destCode },
+      directTrains: bindUncheckedPlaceholder(shared.directTrains, query.classCode, query.quota),
+    };
+  }
+
   const fetchImpl = options.fetchImpl || fetch;
   const url = `${RAILRADAR_ORIGIN}/v1/trains/between/${encodeURIComponent(originCode)}/${encodeURIComponent(destCode)}?date=${encodeURIComponent(travelDate)}`;
 
-  try {
-    const res = await fetchImpl(url, {
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${apiKey.trim()}`,
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    let payload: unknown = null;
+  const reqPromise = (async (): Promise<RailSearchResponse> => {
     try {
-      payload = await res.json();
-    } catch {
-      payload = null;
-    }
+      const res = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${apiKey.trim()}`,
+        },
+        signal: AbortSignal.timeout(10000),
+      });
 
-    const { code: errorCode, message: errorMessage } = extractApiError(payload);
+      let payload: unknown = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
 
-    if (!res.ok) {
+      const { code: errorCode, message: errorMessage } = extractApiError(payload);
+
+      if (!res.ok) {
+        recordBackoffFromResponse(res.status, res.headers.get('retry-after'), nowMs);
+        const errMsg = formatRailRadarHttpError(res.status, errorCode, errorMessage, apiKey);
+        return {
+          state: 'error',
+          query: { ...query, originCode, destCode },
+          originResolved: null,
+          destResolved: null,
+          directTrains: [],
+          connections: [],
+          fareAvailabilitySupported: false,
+          checkedAt,
+          coverage: {
+            isNationwide: false,
+            stationDirectoryCount: null,
+            directorySource: RAILRADAR_PROVIDER_NAME,
+            uncheckedStations: [originCode, destCode],
+            uncheckedRoutes: [routeLabel],
+            message: errMsg,
+          },
+          sourceName: RAILRADAR_PROVIDER_NAME,
+          sourceUrl: RAILRADAR_SITE_URL,
+          message: errMsg,
+        };
+      }
+
+      if (payload && typeof payload === 'object' && (payload as RailRadarEnvelope<unknown>).success === false) {
+        const statusHint =
+          errorCode === 'STATION_NOT_FOUND'
+            ? 404
+            : errorCode === 'PLAN_UPGRADE_REQUIRED'
+              ? 403
+              : 400;
+        const errMsg = formatRailRadarHttpError(statusHint, errorCode, errorMessage, apiKey);
+        return {
+          state: 'error',
+          query: { ...query, originCode, destCode },
+          originResolved: null,
+          destResolved: null,
+          directTrains: [],
+          connections: [],
+          fareAvailabilitySupported: false,
+          checkedAt,
+          coverage: {
+            isNationwide: false,
+            stationDirectoryCount: null,
+            directorySource: RAILRADAR_PROVIDER_NAME,
+            uncheckedStations: [originCode, destCode],
+            uncheckedRoutes: [routeLabel],
+            message: errMsg,
+          },
+          sourceName: RAILRADAR_PROVIDER_NAME,
+          sourceUrl: RAILRADAR_SITE_URL,
+          message: errMsg,
+        };
+      }
+
+      const mapped = mapRailRadarBetweenPayload(payload, originCode, destCode, travelDate, checkedAt);
+      setBoundedCache(
+        timetableCache,
+        cacheKey,
+        {
+          originResolved: mapped.originResolved,
+          destResolved: mapped.destResolved,
+          directTrains: mapped.directTrains,
+          checkedAt,
+        },
+        nowMs + RAILRADAR_TIMETABLE_CACHE_TTL_MS
+      );
+
+      const bound = bindUncheckedPlaceholder(mapped.directTrains, query.classCode, query.quota);
       return {
-        state: 'error',
+        state: 'connected',
+        providerKind: 'railradar',
         query: { ...query, originCode, destCode },
-        originResolved: null,
-        destResolved: null,
-        directTrains: [],
+        originResolved: mapped.originResolved,
+        destResolved: mapped.destResolved,
+        directTrains: bound,
         connections: [],
         fareAvailabilitySupported: false,
         checkedAt,
-        coverage: {
-          isNationwide: false,
-          stationDirectoryCount: null,
-          directorySource: RAILRADAR_PROVIDER_NAME,
-          uncheckedStations: [originCode, destCode],
-          uncheckedRoutes: [routeLabel],
-          message: formatRailRadarHttpError(res.status, errorCode, errorMessage, apiKey),
-        },
+        coverage: buildRailRadarCoverage(),
         sourceName: RAILRADAR_PROVIDER_NAME,
         sourceUrl: RAILRADAR_SITE_URL,
-        message: formatRailRadarHttpError(res.status, errorCode, errorMessage, apiKey),
+        message:
+          bound.length === 0
+            ? `RailRadar returned no direct trains for ${originCode} → ${destCode} on ${travelDate}.`
+            : `Found ${bound.length} direct train${bound.length === 1 ? '' : 's'} from RailRadar (timetable only).`,
       };
-    }
-
-    if (payload && typeof payload === 'object' && (payload as RailRadarEnvelope<unknown>).success === false) {
-      const statusHint =
-        errorCode === 'STATION_NOT_FOUND'
-          ? 404
-          : errorCode === 'PLAN_UPGRADE_REQUIRED'
-            ? 403
-            : 400;
-      const errMsg = formatRailRadarHttpError(statusHint, errorCode, errorMessage, apiKey);
+    } catch (err) {
+      const errMsg = isTimeoutError(err)
+        ? 'RailRadar request timed out. No trains were invented—please retry or check IRCTC.'
+        : 'Failed to reach RailRadar. No trains were invented—please check on IRCTC.';
       return {
         state: 'error',
         query: { ...query, originCode, destCode },
@@ -771,63 +946,11 @@ export async function fetchRailRadarTrains(
         sourceUrl: RAILRADAR_SITE_URL,
         message: errMsg,
       };
+    } finally {
+      inFlightTimetables.delete(cacheKey);
     }
+  })();
 
-    const mapped = mapRailRadarBetweenPayload(payload, originCode, destCode, travelDate, checkedAt);
-    setBoundedCache(
-      timetableCache,
-      cacheKey,
-      {
-        originResolved: mapped.originResolved,
-        destResolved: mapped.destResolved,
-        directTrains: mapped.directTrains,
-        checkedAt,
-      },
-      nowMs + RAILRADAR_TIMETABLE_CACHE_TTL_MS
-    );
-
-    const bound = bindUncheckedPlaceholder(mapped.directTrains, query.classCode, query.quota);
-    return {
-      state: 'connected',
-      query: { ...query, originCode, destCode },
-      originResolved: mapped.originResolved,
-      destResolved: mapped.destResolved,
-      directTrains: bound,
-      connections: [],
-      fareAvailabilitySupported: false,
-      checkedAt,
-      coverage: buildRailRadarCoverage(),
-      sourceName: RAILRADAR_PROVIDER_NAME,
-      sourceUrl: RAILRADAR_SITE_URL,
-      message:
-        bound.length === 0
-          ? `RailRadar returned no direct trains for ${originCode} → ${destCode} on ${travelDate}.`
-          : `Found ${bound.length} direct train${bound.length === 1 ? '' : 's'} from RailRadar (timetable only).`,
-    };
-  } catch (err) {
-    const errMsg = isTimeoutError(err)
-      ? 'RailRadar request timed out. No trains were invented—please retry or check IRCTC.'
-      : 'Failed to reach RailRadar. No trains were invented—please check on IRCTC.';
-    return {
-      state: 'error',
-      query: { ...query, originCode, destCode },
-      originResolved: null,
-      destResolved: null,
-      directTrains: [],
-      connections: [],
-      fareAvailabilitySupported: false,
-      checkedAt,
-      coverage: {
-        isNationwide: false,
-        stationDirectoryCount: null,
-        directorySource: RAILRADAR_PROVIDER_NAME,
-        uncheckedStations: [originCode, destCode],
-        uncheckedRoutes: [routeLabel],
-        message: errMsg,
-      },
-      sourceName: RAILRADAR_PROVIDER_NAME,
-      sourceUrl: RAILRADAR_SITE_URL,
-      message: errMsg,
-    };
-  }
+  inFlightTimetables.set(cacheKey, reqPromise);
+  return reqPromise;
 }

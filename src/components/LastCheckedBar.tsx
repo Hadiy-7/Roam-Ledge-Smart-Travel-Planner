@@ -38,7 +38,7 @@ export function LastCheckedBar({
         onClick={onRefresh}
         disabled={isChecking}
         aria-label="Check provider connections"
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors font-label text-[12px] font-semibold disabled:opacity-60 whitespace-nowrap shrink-0 min-h-[30px]"
+        className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors font-label text-[12px] font-semibold disabled:opacity-60 whitespace-nowrap shrink-0 min-h-[44px]"
       >
         <RefreshCw
           className={`w-3.5 h-3.5 ${isChecking ? 'animate-spin' : ''}`}

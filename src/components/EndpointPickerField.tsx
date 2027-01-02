@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -16,9 +16,14 @@ import {
   formatCoords,
   requestCurrentLocationOnce,
 } from '../utils/location';
-import { MapLocationPickerModal } from './MapLocationPickerModal';
-import { NearbyTransitPanel } from './NearbyTransitPanel';
 import { PlaceAutocomplete } from './PlaceAutocomplete';
+
+const LazyMapLocationPickerModal = lazy(() =>
+  import('./MapLocationPickerModal').then((m) => ({ default: m.MapLocationPickerModal }))
+);
+const LazyNearbyTransitPanel = lazy(() =>
+  import('./NearbyTransitPanel').then((m) => ({ default: m.NearbyTransitPanel }))
+);
 
 interface EndpointPickerFieldProps {
   label: string;
@@ -150,7 +155,7 @@ export function EndpointPickerField({
             type="button"
             onClick={() => void handleUseCurrentLocation()}
             disabled={isLocating}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-secondary-container dark:hover:bg-dark-secondary-container font-label text-[11px] font-semibold disabled:opacity-60"
+            className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-secondary-container dark:hover:bg-dark-secondary-container font-label text-[11px] font-semibold disabled:opacity-60"
           >
             {isLocating ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-light-primary dark:text-dark-primary" aria-hidden="true" />
@@ -164,7 +169,7 @@ export function EndpointPickerField({
         <button
           type="button"
           onClick={() => setIsMapOpen(true)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-secondary-container dark:hover:bg-dark-secondary-container font-label text-[11px] font-semibold"
+          className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-secondary-container dark:hover:bg-dark-secondary-container font-label text-[11px] font-semibold"
         >
           <MapIcon className="w-3.5 h-3.5 text-light-primary dark:text-dark-primary" aria-hidden="true" />
           <span>{location ? 'Adjust on map' : 'Choose on map'}</span>
@@ -244,7 +249,7 @@ export function EndpointPickerField({
               Cancel
             </button>
           </div>
-          <p className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <p className="text-[11px] leading-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
             Location is read once on demand—never tracked in the background. Only the confirmed name
             and coordinates are saved on this device.
           </p>
@@ -282,38 +287,69 @@ export function EndpointPickerField({
           </div>
 
           {onSelectNearbyStation ? (
-            <NearbyTransitPanel
-              location={location}
-              kind="train_station"
-              selectedName={hubValue}
-              endpointLabel={endpointTitle}
-              mapsQuotaExceeded={mapsQuotaExceeded}
-              onSelect={onSelectNearbyStation}
-            />
+            <Suspense
+              fallback={
+                <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant px-2 py-1">
+                  Loading station lookup…
+                </p>
+              }
+            >
+              <LazyNearbyTransitPanel
+                location={location}
+                kind="train_station"
+                selectedName={hubValue}
+                endpointLabel={endpointTitle}
+                mapsQuotaExceeded={mapsQuotaExceeded}
+                onSelect={onSelectNearbyStation}
+              />
+            </Suspense>
           ) : null}
 
           {onSelectBusStop ? (
-            <NearbyTransitPanel
-              location={location}
-              kind="bus_stop"
-              selectedName={busStopValue}
-              endpointLabel={endpointTitle}
-              mapsQuotaExceeded={mapsQuotaExceeded}
-              onSelect={(place) => onSelectBusStop(place.name)}
-            />
+            <Suspense
+              fallback={
+                <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant px-2 py-1">
+                  Loading bus stop lookup…
+                </p>
+              }
+            >
+              <LazyNearbyTransitPanel
+                location={location}
+                kind="bus_stop"
+                selectedName={busStopValue}
+                endpointLabel={endpointTitle}
+                mapsQuotaExceeded={mapsQuotaExceeded}
+                onSelect={(place) => onSelectBusStop(place.name)}
+              />
+            </Suspense>
           ) : null}
         </div>
       ) : null}
 
-      <MapLocationPickerModal
-        isOpen={isMapOpen}
-        title={`Choose ${endpointTitle} on Map`}
-        initialLocation={location}
-        initialLabel={value}
-        mapsQuotaExceeded={mapsQuotaExceeded}
-        onClose={() => setIsMapOpen(false)}
-        onConfirm={handleConfirmMapPin}
-      />
+      {isMapOpen ? (
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            >
+              <div className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low px-4 py-3 font-label text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface shadow-lg">
+                Loading map picker…
+              </div>
+            </div>
+          }
+        >
+          <LazyMapLocationPickerModal
+            isOpen={isMapOpen}
+            title={`Choose ${endpointTitle} on Map`}
+            initialLocation={location}
+            initialLabel={value}
+            mapsQuotaExceeded={mapsQuotaExceeded}
+            onClose={() => setIsMapOpen(false)}
+            onConfirm={handleConfirmMapPin}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

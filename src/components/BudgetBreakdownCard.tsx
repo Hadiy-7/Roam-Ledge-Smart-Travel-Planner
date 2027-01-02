@@ -72,8 +72,9 @@ export function BudgetBreakdownCard({
           />
         </label>
         <p className="font-body text-[12px] leading-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          {summary.travelDays} travel day{summary.travelDays === 1 ? '' : 's'} · {summary.nights}{' '}
-          night{summary.nights === 1 ? '' : 's'}.{' '}
+          {summary.travelDays === 1 && summary.nights === 0
+            ? 'Day trip · 0 nights.'
+            : `${summary.travelDays} travel day${summary.travelDays === 1 ? '' : 's'} · ${summary.nights} night${summary.nights === 1 ? '' : 's'}.`}{' '}
           {summary.hasOnlyPartialData
             ? 'Not a confirmed provider total—includes estimates or missing prices.'
             : 'Based on fresh authorized provider quotes.'}
@@ -142,9 +143,11 @@ export function BudgetBreakdownCard({
                 <span className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {line.source === 'live_quote'
                     ? '· Live quote'
-                    : line.source === 'user_estimate'
-                      ? '· Estimate'
-                      : '· Needs price'}
+                    : line.key === 'stay' && line.amount === 0 && line.source === 'user_estimate'
+                      ? '· No stay'
+                      : line.source === 'user_estimate'
+                        ? '· Estimate'
+                        : '· Needs price'}
                 </span>
               </div>
               <span className="block font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">

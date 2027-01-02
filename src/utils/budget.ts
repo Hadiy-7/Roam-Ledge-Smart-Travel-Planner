@@ -5,21 +5,24 @@ import type {
   SelectedLiveQuote,
   TripPlan,
 } from '../types/travel';
-import { filterValidLiveQuotes } from './freshness';
+import { filterValidLiveQuotes } from './freshness.ts';
+import { isSameDayTrip } from './tripDates.ts';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 function parseIsoDayMs(isoDate: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
   const ms = Date.parse(`${isoDate}T00:00:00Z`);
-  return Number.isNaN(ms) ? null : ms;
+  if (Number.isNaN(ms)) return null;
+  if (new Date(ms).toISOString().slice(0, 10) !== isoDate) return null;
+  return ms;
 }
 
 export function computeStayNights(checkIn: string, checkOut: string): number {
   const start = parseIsoDayMs(checkIn);
   const end = parseIsoDayMs(checkOut);
-  if (start === null || end === null || end <= start) return 1;
-  return Math.max(1, Math.round((end - start) / MS_PER_DAY));
+  if (start === null || end === null || end <= start) return 0;
+  return Math.round((end - start) / MS_PER_DAY);
 }
 
 export function computeTravelDays(departureDate: string, returnDate: string): number {
@@ -44,12 +47,19 @@ export function computeBudgetSummary(
   currentFingerprint: string,
   nowMs: number = Date.now()
 ): BudgetSummary {
-  const nights = computeStayNights(plan.checkIn, plan.checkOut);
+  const sameDay = isSameDayTrip(plan.departureDate, plan.returnDate);
+  const nights = sameDay ? 0 : computeStayNights(plan.checkIn, plan.checkOut);
   const travelDays = computeTravelDays(plan.departureDate, plan.returnDate);
-  const rooms = Math.max(1, plan.rooms);
+  const rooms = sameDay
+    ? 0
+    : Math.max(0, Math.min(10, Number.isFinite(plan.rooms) ? Math.floor(plan.rooms) : 0));
   const travellers = Math.max(1, plan.travellers);
+  const noStayNeeded = sameDay || nights === 0 || rooms === 0;
 
-  const validQuotes = filterValidLiveQuotes(selectedQuotes, plan.id, currentFingerprint, nowMs);
+  const rawValidQuotes = filterValidLiveQuotes(selectedQuotes, plan.id, currentFingerprint, nowMs);
+  const validQuotes = noStayNeeded
+    ? rawValidQuotes.filter((q) => q.category !== 'stay')
+    : rawValidQuotes;
   const quoteByCategory = new Map<BudgetCategoryKey, SelectedLiveQuote>();
   for (const quote of validQuotes) {
     quoteByCategory.set(quote.category, quote);
@@ -101,29 +111,43 @@ export function computeBudgetSummary(
     });
   }
 
-  // Stay: room total × rooms × nights
-  const stayQuote = quoteByCategory.get('stay');
-  if (stayQuote) {
+  // Stay: ₹0 and ignored quotes when same-day, 0 nights, or 0 rooms; otherwise per-room-night × rooms × nights
+  if (noStayNeeded) {
     lines.push({
       key: 'stay',
       label: 'Stay',
-      amount: stayQuote.amount,
-      source: 'live_quote',
-      detail: `${stayQuote.providerName} · ${rooms} room${rooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'}`,
+      amount: 0,
+      source: 'user_estimate',
+      detail: sameDay
+        ? 'Same-day trip — no stay needed (0 nights)'
+        : nights === 0
+          ? 'No overnight stay (0 nights)'
+          : 'No rooms selected (0 rooms)',
     });
   } else {
-    const perRoomNight = positiveOrNull(a.roomNightEstimate);
-    const totalStayEst = perRoomNight !== null ? perRoomNight * rooms * nights : null;
-    lines.push({
-      key: 'stay',
-      label: 'Stay',
-      amount: totalStayEst,
-      source: totalStayEst !== null ? 'user_estimate' : 'missing',
-      detail:
-        totalStayEst !== null
-          ? `User estimate: ₹${Math.round(perRoomNight!).toLocaleString('en-IN')}/room/night × ${rooms} room${rooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'}`
-          : `${rooms} room${rooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'} (unpriced)`,
-    });
+    const stayQuote = quoteByCategory.get('stay');
+    if (stayQuote) {
+      lines.push({
+        key: 'stay',
+        label: 'Stay',
+        amount: stayQuote.amount,
+        source: 'live_quote',
+        detail: `${stayQuote.providerName} · ${rooms} room${rooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'}`,
+      });
+    } else {
+      const perRoomNight = positiveOrNull(a.roomNightEstimate);
+      const totalStayEst = perRoomNight !== null ? perRoomNight * rooms * nights : null;
+      lines.push({
+        key: 'stay',
+        label: 'Stay',
+        amount: totalStayEst,
+        source: totalStayEst !== null ? 'user_estimate' : 'missing',
+        detail:
+          totalStayEst !== null
+            ? `User estimate: ₹${Math.round(perRoomNight!).toLocaleString('en-IN')}/room/night × ${rooms} room${rooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'}`
+            : `${rooms} room${rooms === 1 ? '' : 's'} × ${nights} night${nights === 1 ? '' : 's'} (unpriced)`,
+      });
+    }
   }
 
   // Local rides

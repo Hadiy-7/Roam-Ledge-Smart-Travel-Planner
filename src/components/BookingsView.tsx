@@ -6,6 +6,7 @@ import type {
   ProviderReport,
   TripPlan,
 } from '../types/travel';
+import { getRoutePath, shouldInterceptLinkClick } from '../utils/routing';
 import { StatusBadge } from './StatusBadge';
 
 interface BookingsViewProps {
@@ -64,20 +65,30 @@ export function BookingsView({
               official provider site, select &ldquo;Record booking ref&rdquo; to track it here.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigate('transport')}
+              <a
+                href={getRoutePath('transport')}
+                onClick={(e) => {
+                  if (shouldInterceptLinkClick(e)) {
+                    e.preventDefault();
+                    onNavigate('transport');
+                  }
+                }}
                 className="px-3 py-1.5 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[12px] font-semibold"
               >
                 Open Bus &amp; Train
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('stays')}
+              </a>
+              <a
+                href={getRoutePath('stays')}
+                onClick={(e) => {
+                  if (shouldInterceptLinkClick(e)) {
+                    e.preventDefault();
+                    onNavigate('stays');
+                  }
+                }}
                 className="px-3 py-1.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-[12px] font-semibold"
               >
                 Open Stays
-              </button>
+              </a>
             </div>
           </div>
         ) : (
@@ -110,17 +121,17 @@ export function BookingsView({
                       type="button"
                       onClick={() => onEditNote(note)}
                       aria-label={`Edit reference for ${note.itemLabel}`}
-                      className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant"
+                      className="w-11 h-11 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant"
                     >
-                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Pencil className="w-4 h-4" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       onClick={() => onDeleteNote(note.id)}
                       aria-label={`Remove reference for ${note.itemLabel}`}
-                      className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
+                      className="w-11 h-11 inline-flex items-center justify-center rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container"
                     >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -183,9 +194,9 @@ export function BookingsView({
                   type="button"
                   onClick={() => onDeleteReport(report.id)}
                   aria-label="Delete report"
-                  className="w-7 h-7 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
+                  className="w-11 h-11 inline-flex items-center justify-center rounded bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
                 >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
               </li>
             ))}

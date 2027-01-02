@@ -399,7 +399,11 @@ export function filterAndPaginateTrains(
       ) {
         continue;
       }
-      if (filters.classCode !== 'all' && !c.combinedClasses.includes(filters.classCode)) {
+      if (
+        filters.classCode !== 'all' &&
+        c.combinedClasses.length > 0 &&
+        !c.combinedClasses.includes(filters.classCode)
+      ) {
         continue;
       }
       combined.push(c);

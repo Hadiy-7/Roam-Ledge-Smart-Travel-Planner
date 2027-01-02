@@ -4,6 +4,7 @@ import { AlertCircle, Bus, Loader2, TrainFront } from 'lucide-react';
 import { dispatchMapsQuotaExceeded } from '../services/geoClient';
 import type { NearbyTransitPlace, SavedLocationPoint } from '../types/travel';
 import { isMapsQuotaError, rankNearbyTransitPlaces } from '../utils/location';
+import { MapsApiShell } from './MapsApiShell';
 import { isMapsApiConfigured } from './MapsProvider';
 
 export interface NearbyTransitPanelProps {
@@ -84,7 +85,7 @@ function NearbyTransitPanelInner({
       if (ranked.length === 0) {
         setErrorMsg(
           isTrain
-            ? 'No nearby railway stations found within 25 km. Enter your exact station code manually.'
+            ? 'No nearby railway stations found within 25 km. Search by station or city name in Bus & Train.'
             : 'No nearby bus stops found within 10 km. Type a supported city or boarding/drop-off stop manually.'
         );
       }
@@ -96,7 +97,7 @@ function NearbyTransitPanelInner({
       } else {
         setErrorMsg(
           isTrain
-            ? 'Could not load nearby railway stations right now. Enter your exact station code manually.'
+            ? 'Could not load nearby railway stations right now. Search by station or city name in Bus & Train.'
             : 'Could not load nearby bus stops right now. Enter your city or stop manually.'
         );
       }
@@ -139,7 +140,10 @@ function NearbyTransitPanelInner({
       </div>
 
       {errorMsg ? (
-        <p className="flex items-start gap-1.5 text-[11px] text-light-on-error-container dark:text-dark-on-error-container bg-light-error-container dark:bg-dark-error-container rounded px-2 py-1.5">
+        <p
+          role="alert"
+          className="flex items-start gap-1.5 text-[11px] text-light-on-error-container dark:text-dark-on-error-container bg-light-error-container dark:bg-dark-error-container rounded px-2 py-1.5"
+        >
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{errorMsg}</span>
         </p>
@@ -164,7 +168,7 @@ function NearbyTransitPanelInner({
                 <button
                   type="button"
                   onClick={() => onSelect(item)}
-                  className={`px-2.5 py-1 rounded font-label text-[11px] font-semibold shrink-0 ${
+                  className={`min-h-[40px] px-3 py-1.5 rounded font-label text-[11px] font-semibold shrink-0 ${
                     isSelected
                       ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
                       : 'bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface'
@@ -198,5 +202,9 @@ export function NearbyTransitPanel(props: NearbyTransitPanelProps) {
       </div>
     );
   }
-  return <NearbyTransitPanelInner {...props} />;
+  return (
+    <MapsApiShell>
+      <NearbyTransitPanelInner {...props} />
+    </MapsApiShell>
+  );
 }

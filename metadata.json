@@ -1,6 +1,8 @@
 {
   "name": "RoamLedger",
-  "description": "Smart travel and budget planner for comparing intercity buses and trains, checking live room availability and direct-call lodges, booking local Uber and Rapido rides, and finding affordable, filling meals.",
+  "description": "Independent India-focused travel planner with live RailRadar train timetables (timetable only), keyless Reclaim.city city/state bus feeds, budget estimates, and official provider handoffs. No booking, payments, or live stay/ride/food inventory.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

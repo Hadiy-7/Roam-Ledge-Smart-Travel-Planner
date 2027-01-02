@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { normalizeTripPlan } from '../data/tripData.ts';
+import { EMPTY_BUDGET_ASSUMPTIONS, normalizeTripPlan } from '../data/tripData.ts';
 import type { SelectedLiveQuote } from '../types/travel.ts';
 import { computeBudgetSummary, computeStayNights, computeTravelDays } from './budget.ts';
 import { buildSearchFingerprint } from './freshness.ts';
@@ -8,7 +8,10 @@ import { buildSearchFingerprint } from './freshness.ts';
 describe('date math', () => {
   it('computes stay nights and inclusive travel days', () => {
     assert.equal(computeStayNights('2026-08-10', '2026-08-13'), 3);
-    assert.equal(computeStayNights('2026-08-10', '2026-08-10'), 1);
+    assert.equal(computeStayNights('2026-08-10', '2026-08-10'), 0);
+    assert.equal(computeStayNights('2026-08-13', '2026-08-10'), 0);
+    assert.equal(computeStayNights('', ''), 0);
+    assert.equal(computeStayNights('2026-02-30', '2026-03-02'), 0);
     assert.equal(computeTravelDays('2026-08-10', '2026-08-12'), 3);
     assert.equal(computeTravelDays('2026-08-10', '2026-08-10'), 1);
   });
@@ -194,3 +197,104 @@ describe('legacy budget migration', () => {
   });
 });
 
+describe('zero-room and same-day stay budgets', () => {
+  it('ignores stay quotes, quoted stay taxes, and room estimates when rooms = 0', () => {
+    const plan = normalizeTripPlan({
+      id: 'plan-0-rooms',
+      origin: 'Kochi',
+      dest: 'Thrissur',
+      departureDate: '2026-11-10',
+      returnDate: '2026-11-12',
+      checkIn: '2026-11-10',
+      checkOut: '2026-11-12',
+      travellers: 2,
+      rooms: 0,
+      budgetAssumptions: {
+        outboundEstimate: 500,
+        returnEstimate: 500,
+        roomNightEstimate: 2000,
+        localRidesEstimate: 300,
+        mealsPerPersonDayEstimate: 200,
+        attractionFeesEstimate: 0,
+        taxesAndFeesEstimate: 0,
+        contingencyEstimate: 0,
+      },
+    });
+    assert.equal(plan.rooms, 0);
+    const fp = buildSearchFingerprint(plan);
+    const now = Date.parse('2026-11-01T10:00:00.000Z');
+    const quotes: SelectedLiveQuote[] = [
+      {
+        id: 'stay-q',
+        planId: plan.id,
+        fingerprint: fp,
+        category: 'stay',
+        providerName: 'Google Hotels',
+        itemLabel: 'Should be ignored',
+        amount: 4500,
+        taxesAndFees: 810,
+        checkedAt: '2026-11-01T09:50:00.000Z',
+        expiresAt: '2026-11-01T10:30:00.000Z',
+        sourceUrl: 'https://www.google.com/travel/hotels',
+      },
+    ];
+    const summary = computeBudgetSummary(plan, quotes, fp, now);
+    const stayLine = summary.lines.find((l) => l.key === 'stay');
+    assert.ok(stayLine);
+    assert.equal(stayLine.amount, 0);
+    assert.equal(stayLine.source, 'user_estimate');
+    assert.equal(summary.liveQuotesTotal, 0);
+    assert.ok(!summary.missingCategories.includes('Stay'));
+    // outbound 500 + return 500 + rides 300 + meals (200 * 2 * 3 = 1200) = 2500
+    assert.equal(summary.userEstimatesTotal, 2500);
+    assert.equal(summary.plannedTotal, 2500);
+  });
+
+  it('normalizes same-day trip to no stay and excludes Stay from missingCategories', () => {
+    const sameDayPlan = normalizeTripPlan({
+      id: 'plan-same-day',
+      origin: 'Bengaluru',
+      dest: 'Mysuru',
+      departureDate: '2026-12-05',
+      returnDate: '2026-12-05',
+      checkIn: '2026-12-05',
+      checkOut: '2026-12-06',
+      rooms: 2,
+      travellers: 1,
+      budgetAssumptions: {
+        ...EMPTY_BUDGET_ASSUMPTIONS,
+        roomNightEstimate: 3000,
+      },
+    });
+    assert.equal(sameDayPlan.checkIn, '');
+    assert.equal(sameDayPlan.checkOut, '');
+    assert.equal(sameDayPlan.rooms, 0);
+    const fp = buildSearchFingerprint(sameDayPlan);
+    const now = Date.parse('2026-11-20T10:00:00.000Z');
+    const summary = computeBudgetSummary(
+      sameDayPlan,
+      [
+        {
+          id: 'stay-same-day',
+          planId: sameDayPlan.id,
+          fingerprint: fp,
+          category: 'stay',
+          providerName: 'Google Hotels',
+          itemLabel: 'Ignored stay',
+          amount: 2500,
+          taxesAndFees: 450,
+          checkedAt: '2026-11-20T09:50:00.000Z',
+          expiresAt: '2026-11-20T10:30:00.000Z',
+          sourceUrl: 'https://www.google.com/travel/hotels',
+        },
+      ],
+      fp,
+      now
+    );
+    assert.equal(summary.nights, 0);
+    assert.equal(summary.travelDays, 1);
+    assert.equal(summary.liveQuotesTotal, 0);
+    assert.equal(summary.lines.find((l) => l.key === 'stay')?.amount, 0);
+    assert.ok(!summary.missingCategories.includes('Stay'));
+  });
+});

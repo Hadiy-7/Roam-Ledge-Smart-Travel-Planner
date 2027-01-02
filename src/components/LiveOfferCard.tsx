@@ -2,7 +2,7 @@ import { ExternalLink, Flag, Phone } from 'lucide-react';
 import { formatINR, formatTimestamp } from '../data/tripData';
 import type { AvailabilityStatus, LiveOffer } from '../types/travel';
 import { canDisplayLiveDetails } from '../utils/freshness';
-import { sanitizeExternalUrl } from '../utils/providers';
+import { sanitizeContactUrl, sanitizeExternalUrl } from '../utils/providers';
 import { StatusBadge } from './StatusBadge';
 
 interface LiveOfferCardProps {
@@ -19,7 +19,7 @@ export function LiveOfferCard({ offer, status, onReportIssue }: LiveOfferCardPro
   const showLive = canDisplayLiveDetails(status);
   const safeSourceUrl = sanitizeExternalUrl(offer.sourceUrl);
   const safeBookingUrl = sanitizeExternalUrl(offer.bookingUrl);
-  const safePhoneHref = offer.verifiedPhone ? sanitizeExternalUrl(offer.verifiedPhone.href) : null;
+  const safePhoneHref = offer.verifiedPhone ? sanitizeContactUrl(offer.verifiedPhone.href) : null;
   const safePhoneSource = offer.verifiedPhone ? sanitizeExternalUrl(offer.verifiedPhone.sourceUrl) : null;
 
   return (

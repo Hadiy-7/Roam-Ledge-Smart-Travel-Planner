@@ -189,7 +189,7 @@ describe('confirmed locations, nearby stations, and swap', () => {
     assert.equal(isMapsQuotaError('Network disconnected'), false);
   });
 
-  it('includes bus stops in handoff re-entry details and updates search fingerprint for stops/pins', () => {
+  it('builds bus handoffs from trip cities and updates search fingerprint for confirmed pins', () => {
     const base = normalizeTripPlan({
       id: 'fp-1',
       origin: 'Kochi',
@@ -205,12 +205,13 @@ describe('confirmed locations, nearby stations, and swap', () => {
       travellers: 1,
     });
     const handoffs = buildBusHandoffs(base);
-    assert.ok(handoffs[0].manualReentryFields.some((f) => f.includes('Vyttila Mobility Hub')));
-    assert.ok(handoffs[0].manualReentryFields.some((f) => f.includes('Sakthan Stand')));
+    assert.ok(handoffs[0].manualReentryFields.some((f) => f.includes('From: Kochi')));
+    assert.ok(handoffs[0].manualReentryFields.some((f) => f.includes('To: Thrissur')));
+    assert.ok(handoffs[0].manualReentryFields.every((f) => !f.includes('Vyttila Mobility Hub')));
 
     const fpBase = buildSearchFingerprint(base);
-    const withNewStop = { ...base, originBusStop: 'Edappally' };
-    assert.notEqual(buildSearchFingerprint(withNewStop), fpBase);
+    const withLegacyEdit = { ...base, originBusStop: 'Edappally' };
+    assert.equal(buildSearchFingerprint(withLegacyEdit), fpBase);
 
     const withPin = {
       ...base,

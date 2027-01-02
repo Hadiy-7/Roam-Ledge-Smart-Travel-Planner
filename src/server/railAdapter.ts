@@ -59,6 +59,10 @@ export function validateUpstreamBaseUrl(rawUrl: string | undefined): string | nu
     if (PRIVATE_OR_LOOPBACK_HOSTS.some((re) => re.test(parsed.hostname))) {
       return null;
     }
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'api.reclaim.city' || host === 'reclaim.city' || host.endsWith('.reclaim.city')) {
+      return null;
+    }
     return parsed.origin + parsed.pathname.replace(/\/+$/, '');
   } catch {
     return null;
@@ -128,6 +132,7 @@ export function buildRailStatus(config: RailEnvConfig = readRailEnvConfig()): Ra
       return {
         state: 'error',
         providerName: RAILRADAR_PROVIDER_NAME,
+        providerKind: 'railradar',
         supportsFareAvailability: false,
         supportsConnections: false,
         coverage: buildNotConnectedCoverage(),
@@ -211,7 +216,7 @@ export async function fetchAuthorizedStations(
         totalMatched: 0,
         directorySource: null,
         message:
-          'Station directory not connected. Enter the exact Indian Railways station code and name manually—RoamLedger will not silently substitute a nearby station.',
+          'Station directory not connected right now. No station will be silently substituted.',
       };
     }
     return fetchRailRadarStations(query, rrKey, options);
@@ -225,7 +230,7 @@ export async function fetchAuthorizedStations(
       totalMatched: 0,
       directorySource: null,
       message:
-        'Station directory not connected. Enter the exact Indian Railways station code and name manually—RoamLedger will not silently substitute a nearby station.',
+        'Station directory not connected right now. No station will be silently substituted.',
     };
   }
 
@@ -273,6 +278,7 @@ export async function fetchAuthorizedTrains(
   options: RailRadarOptions = {}
 ): Promise<RailSearchResponse> {
   const checkedAt = new Date().toISOString();
+
   const originCode = query.originCode.trim().toUpperCase();
   const destCode = query.destCode.trim().toUpperCase();
   const routeLabel = `${originCode || query.originName} → ${destCode || query.destName} (${query.travelDate})`;

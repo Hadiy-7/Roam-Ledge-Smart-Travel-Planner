@@ -15,6 +15,13 @@ import type {
   TripPlan,
 } from '../types/travel';
 import { swapTripEndpoints } from '../utils/location';
+import {
+  applyTripDateChange,
+  isSameDayTrip,
+  MAX_ROOMS,
+  MIN_ROOMS,
+  parseRoomsInput,
+} from '../utils/tripDates';
 import { EndpointPickerField } from './EndpointPickerField';
 
 interface EmptyPlanCardProps {
@@ -25,13 +32,9 @@ interface EmptyPlanCardProps {
 export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: EmptyPlanCardProps) {
   const defaults = getDefaultDates();
   const [origin, setOrigin] = useState('');
-  const [originHub, setOriginHub] = useState('');
-  const [originBusStop, setOriginBusStop] = useState('');
   const [originLocation, setOriginLocation] = useState<SavedLocationPoint | null>(null);
 
   const [dest, setDest] = useState('');
-  const [destHub, setDestHub] = useState('');
-  const [destBusStop, setDestBusStop] = useState('');
   const [destLocation, setDestLocation] = useState<SavedLocationPoint | null>(null);
 
   const [departureDate, setDepartureDate] = useState(defaults.departureDate);
@@ -47,31 +50,46 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
   const [checkOut, setCheckOut] = useState(defaults.checkOut);
   const [guests, setGuests] = useState(1);
   const [rooms, setRooms] = useState(1);
+  const [roomsBeforeSameDay, setRoomsBeforeSameDay] = useState<number | null>(null);
   const [places, setPlaces] = useState('');
   const [budgetText, setBudgetText] = useState('');
   const [foodPreferences, setFoodPreferences] = useState<FoodPreference>('any');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const totalTravellers = Math.max(1, adults + children + seniors);
+  const sameDay = isSameDayTrip(departureDate, returnDate);
+
+  const handleDateChange = (nextDep: string, nextRet: string) => {
+    const next = applyTripDateChange(
+      {
+        departureDate,
+        returnDate,
+        checkIn,
+        checkOut,
+        rooms,
+        roomsBeforeSameDay,
+      },
+      nextDep,
+      nextRet
+    );
+    setDepartureDate(next.departureDate);
+    setReturnDate(next.returnDate);
+    setCheckIn(next.checkIn);
+    setCheckOut(next.checkOut);
+    setRooms(next.rooms);
+    setRoomsBeforeSameDay(next.roomsBeforeSameDay);
+  };
 
   const handleSwapEndpoints = () => {
     const swapped = swapTripEndpoints({
       origin,
-      originHub,
-      originBusStop,
       originLocation,
       dest,
-      destHub,
-      destBusStop,
       destLocation,
     });
     setOrigin(swapped.origin);
-    setOriginHub(swapped.originHub);
-    setOriginBusStop(swapped.originBusStop || '');
     setOriginLocation(swapped.originLocation ?? null);
     setDest(swapped.dest);
-    setDestHub(swapped.destHub);
-    setDestBusStop(swapped.destBusStop || '');
     setDestLocation(swapped.destLocation ?? null);
   };
 
@@ -87,7 +105,7 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
       setErrorMsg('Return date cannot be earlier than departure date.');
       return;
     }
-    if (checkOut < checkIn) {
+    if (!sameDay && checkIn && checkOut && checkOut < checkIn) {
       setErrorMsg('Hotel check-out date cannot be earlier than check-in date.');
       return;
     }
@@ -102,12 +120,8 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
     setErrorMsg(null);
     onCreatePlan({
       origin: o,
-      originHub: originHub.trim(),
-      originBusStop: originBusStop.trim(),
       originLocation,
       dest: d,
-      destHub: destHub.trim(),
-      destBusStop: destBusStop.trim(),
       destLocation,
       departureDate,
       departureTime,
@@ -117,10 +131,10 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
       passengerCategories: { adults, children, seniors },
       preferredClass,
       comfortLevel,
-      checkIn,
-      checkOut,
+      checkIn: sameDay ? '' : checkIn,
+      checkOut: sameDay ? '' : checkOut,
       guests: Math.max(1, guests),
-      rooms: Math.max(1, rooms),
+      rooms: sameDay ? 0 : parseRoomsInput(rooms, 0),
       places: places.trim(),
       budget: finalBudget,
       budgetIsUserSet: finalBudget !== null,
@@ -149,9 +163,8 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
             Create your first trip plan
           </h1>
           <p className="font-body text-[13px] leading-[19px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-            Enter your exact trip details, use your current location on demand, or choose points on
-            the map to build official provider search links and track estimates. Saved on this
-            device.
+            Enter your trip cities, use your current location on demand, or choose points on the
+            map to build official provider search links and track estimates. Saved on this device.
           </p>
         </div>
       </div>
@@ -165,7 +178,7 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
             <button
               type="button"
               onClick={handleSwapEndpoints}
-              disabled={!origin && !dest && !originLocation && !destLocation && !originHub && !destHub}
+              disabled={!origin && !dest && !originLocation && !destLocation}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[11px] font-semibold disabled:opacity-40"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -174,99 +187,35 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="flex flex-col gap-2">
-              <EndpointPickerField
-                label="Starting Point"
-                endpointRole="origin"
-                value={origin}
-                onChangeValue={setOrigin}
-                location={originLocation}
-                onChangeLocation={setOriginLocation}
-                hubValue={originHub}
-                onSelectNearbyStation={(station) => {
-                  setOriginHub(station.verifiedStationCode || station.name);
-                }}
-                busStopValue={originBusStop}
-                onSelectBusStop={setOriginBusStop}
-                placeholder="Search starting city..."
-                excludeName={dest}
-                allowCurrentLocation
-                mapsQuotaExceeded={mapsQuotaExceeded}
-              />
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Origin Station Code / Name (optional, for trains)
-                </span>
-                <input
-                  type="text"
-                  value={originHub}
-                  onChange={(e) => setOriginHub(e.target.value)}
-                  placeholder="Enter exact station code or name"
-                  className={inputClass}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Origin Bus City / Boarding Stop (optional)
-                </span>
-                <input
-                  type="text"
-                  value={originBusStop}
-                  onChange={(e) => setOriginBusStop(e.target.value)}
-                  placeholder="Enter boarding stop or bus stand"
-                  className={inputClass}
-                />
-              </label>
-            </div>
+            <EndpointPickerField
+              label="Starting Point"
+              endpointRole="origin"
+              value={origin}
+              onChangeValue={setOrigin}
+              location={originLocation}
+              onChangeLocation={setOriginLocation}
+              placeholder="Search starting city..."
+              excludeName={dest}
+              allowCurrentLocation
+              mapsQuotaExceeded={mapsQuotaExceeded}
+            />
 
-            <div className="flex flex-col gap-2">
-              <EndpointPickerField
-                label="Destination"
-                endpointRole="dest"
-                value={dest}
-                onChangeValue={setDest}
-                onSelectPlace={(place) => {
-                  if (place.highlights && !places.trim()) {
-                    setPlaces(place.highlights);
-                  }
-                }}
-                location={destLocation}
-                onChangeLocation={setDestLocation}
-                hubValue={destHub}
-                onSelectNearbyStation={(station) => {
-                  setDestHub(station.verifiedStationCode || station.name);
-                }}
-                busStopValue={destBusStop}
-                onSelectBusStop={setDestBusStop}
-                placeholder="Search destination..."
-                excludeName={origin}
-                mapsQuotaExceeded={mapsQuotaExceeded}
-              />
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Destination Station Code / Name (optional, for trains)
-                </span>
-                <input
-                  type="text"
-                  value={destHub}
-                  onChange={(e) => setDestHub(e.target.value)}
-                  placeholder="Enter exact station code or name"
-                  className={inputClass}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Destination Bus City / Drop-off Stop (optional)
-                </span>
-                <input
-                  type="text"
-                  value={destBusStop}
-                  onChange={(e) => setDestBusStop(e.target.value)}
-                  placeholder="Enter drop-off stop or bus stand"
-                  className={inputClass}
-                />
-              </label>
-            </div>
+            <EndpointPickerField
+              label="Destination"
+              endpointRole="dest"
+              value={dest}
+              onChangeValue={setDest}
+              onSelectPlace={(place) => {
+                if (place.highlights && !places.trim()) {
+                  setPlaces(place.highlights);
+                }
+              }}
+              location={destLocation}
+              onChangeLocation={setDestLocation}
+              placeholder="Search destination..."
+              excludeName={origin}
+              mapsQuotaExceeded={mapsQuotaExceeded}
+            />
           </div>
 
           <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -284,12 +233,7 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
             <input
               type="date"
               value={departureDate}
-              onChange={(e) => {
-                const v = e.target.value;
-                setDepartureDate(v);
-                if (returnDate < v) setReturnDate(v);
-                if (checkIn < v) setCheckIn(v);
-              }}
+              onChange={(e) => handleDateChange(e.target.value, returnDate)}
               className={inputClass}
             />
           </label>
@@ -312,7 +256,7 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
               type="date"
               value={returnDate}
               min={departureDate}
-              onChange={(e) => setReturnDate(e.target.value)}
+              onChange={(e) => handleDateChange(departureDate, e.target.value)}
               className={inputClass}
             />
           </label>
@@ -418,61 +362,68 @@ export function EmptyPlanCard({ mapsQuotaExceeded = false, onCreatePlan }: Empty
           </label>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-              Check-in
-            </span>
-            <input
-              type="date"
-              value={checkIn}
-              onChange={(e) => {
-                const v = e.target.value;
-                setCheckIn(v);
-                if (checkOut < v) setCheckOut(v);
-              }}
-              className={inputClass}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-              Check-out
-            </span>
-            <input
-              type="date"
-              value={checkOut}
-              min={checkIn}
-              onChange={(e) => setCheckOut(e.target.value)}
-              className={inputClass}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-              Guests
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={20}
-              value={guests}
-              onChange={(e) => setGuests(Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)))}
-              className={`${inputClass} font-mono tabular-nums`}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-              Rooms
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={rooms}
-              onChange={(e) => setRooms(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))}
-              className={`${inputClass} font-mono tabular-nums`}
-            />
-          </label>
-        </div>
+        {sameDay ? (
+          <p className="rounded px-3 py-2.5 bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-body text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Same-day trip — no stay needed. Lodging cost will be ₹0 and no check-in or check-out
+            dates are required.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Check-in
+              </span>
+              <input
+                type="date"
+                value={checkIn}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setCheckIn(v);
+                  if (checkOut && checkOut < v) setCheckOut(v);
+                }}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Check-out
+              </span>
+              <input
+                type="date"
+                value={checkOut}
+                min={checkIn || undefined}
+                onChange={(e) => setCheckOut(e.target.value)}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Guests
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={guests}
+                onChange={(e) => setGuests(Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)))}
+                className={`${inputClass} font-mono tabular-nums`}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Rooms
+              </span>
+              <input
+                type="number"
+                min={MIN_ROOMS}
+                max={MAX_ROOMS}
+                value={rooms}
+                onChange={(e) => setRooms(parseRoomsInput(e.target.value, 0))}
+                className={`${inputClass} font-mono tabular-nums`}
+              />
+            </label>
+          </div>
+        )}
 
         <label className="flex flex-col gap-1">
           <span className="font-label text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">

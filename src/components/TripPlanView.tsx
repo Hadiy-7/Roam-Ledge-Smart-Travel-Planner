@@ -18,6 +18,8 @@ import {
   buildStayHandoffs,
   buildTrainHandoffs,
 } from '../utils/providers';
+import { getRoutePath, shouldInterceptLinkClick } from '../utils/routing';
+import { formatStaySummaryLabel, isSameDayTrip } from '../utils/tripDates';
 import { FilterTabs, type FilterTabItem } from './FilterTabs';
 import { LiveOfferCard } from './LiveOfferCard';
 import { ProviderHandoffCard } from './ProviderHandoffCard';
@@ -104,6 +106,16 @@ export function TripPlanView({
   const rideOffers = liveOffers.filter((o) => o.category === 'ride');
 
   const placesCount = parsePlacesList(activePlan.places).length;
+  const sameDay = isSameDayTrip(activePlan.departureDate, activePlan.returnDate);
+  const stayLabel = formatStaySummaryLabel(budgetSummary.nights, activePlan.rooms, sameDay);
+  const makeNavClick =
+    (view: 'transport' | 'stays' | 'rides' | 'food' | 'bookings') =>
+    (e: React.MouseEvent<HTMLAnchorElement>) => {
+      if (shouldInterceptLinkClick(e)) {
+        e.preventDefault();
+        onNavigate(view);
+      }
+    };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
@@ -155,14 +167,14 @@ export function TripPlanView({
               >
                 Intercity Bus &amp; Train
               </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('transport')}
+              <a
+                href={getRoutePath('transport')}
+                onClick={makeNavClick('transport')}
                 className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
                 <span>Open view</span>
                 <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              </a>
             </div>
 
             {transportOffers.map((offer) => (
@@ -197,17 +209,16 @@ export function TripPlanView({
                 id="section-stays"
                 className="font-headline text-[17px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface"
               >
-                Stays ({budgetSummary.nights} night{budgetSummary.nights === 1 ? '' : 's'} ·{' '}
-                {activePlan.rooms} room{activePlan.rooms === 1 ? '' : 's'})
+                Stays ({stayLabel})
               </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('stays')}
+              <a
+                href={getRoutePath('stays')}
+                onClick={makeNavClick('stays')}
                 className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
                 <span>Open view</span>
                 <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              </a>
             </div>
 
             {stayOffers.map((offer) => (
@@ -231,6 +242,16 @@ export function TripPlanView({
                 onProviderOpened={onProviderOpened}
               />
             ))}
+
+            {stayOffers.length === 0 && stayHandoffs.length === 0 ? (
+              <p className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-3.5 font-body text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {sameDay
+                  ? 'Day trip — no stay needed. Switch to multi-day dates in Trip Search Inputs if you need lodging.'
+                  : activePlan.rooms === 0
+                    ? 'No rooms selected (0 rooms) — no stay search links shown.'
+                    : 'No overnight stay dates selected (0 nights) — no stay search links shown.'}
+              </p>
+            ) : null}
           </section>
         ) : null}
 
@@ -244,14 +265,14 @@ export function TripPlanView({
               >
                 Local Rides (Uber &amp; Rapido)
               </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('rides')}
+              <a
+                href={getRoutePath('rides')}
+                onClick={makeNavClick('rides')}
                 className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
                 <span>{placesCount > 0 ? `All ${placesCount} stops` : 'Open view'}</span>
                 <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              </a>
             </div>
 
             {rideOffers.map((offer) => (
@@ -290,14 +311,14 @@ export function TripPlanView({
               >
                 Affordable Food Search
               </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('food')}
+              <a
+                href={getRoutePath('food')}
+                onClick={makeNavClick('food')}
                 className="inline-flex items-center gap-0.5 font-label text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline"
               >
                 <span>Open view</span>
                 <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              </a>
             </div>
 
             {foodHandoffs.slice(0, 1).map((handoff) => (

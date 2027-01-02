@@ -3,6 +3,7 @@ import { ArrowLeft, Info } from 'lucide-react';
 import { FOOD_PREFERENCE_LABELS } from '../data/tripData';
 import type { AvailabilityStatus, ProviderHandoff, TripPlan } from '../types/travel';
 import { buildFoodHandoffs } from '../utils/providers';
+import { getRoutePath, shouldInterceptLinkClick } from '../utils/routing';
 import { LastCheckedBar } from './LastCheckedBar';
 import { ProviderHandoffCard } from './ProviderHandoffCard';
 
@@ -34,14 +35,19 @@ export function FoodView({
   return (
     <div className="flex flex-col gap-4 max-w-3xl mx-auto">
       <div className="flex items-start gap-3">
-        <button
-          type="button"
-          onClick={onBack}
+        <a
+          href={getRoutePath('plan')}
+          onClick={(e) => {
+            if (shouldInterceptLinkClick(e)) {
+              e.preventDefault();
+              onBack();
+            }
+          }}
           aria-label="Back to Trip Plan"
-          className="w-9 h-9 inline-flex items-center justify-center rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shrink-0"
+          className="w-11 h-11 inline-flex items-center justify-center rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shrink-0"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-        </button>
+        </a>
         <div>
           <h1 className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface">
             Affordable Food in {activePlan.dest}

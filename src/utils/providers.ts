@@ -4,20 +4,41 @@ import {
   FOOD_PREFERENCE_LABELS,
   parsePlacesList,
   TRANSPORT_CLASS_LABELS,
-} from '../data/tripData';
+} from '../data/tripData.ts';
+import { computeStayNights } from './budget.ts';
+import { isSameDayTrip } from './tripDates.ts';
 
-const ALLOWED_PROTOCOLS = new Set(['https:', 'http:', 'tel:', 'mailto:']);
+const ALLOWED_WEB_PROTOCOLS = new Set(['https:', 'http:']);
+const ALLOWED_CONTACT_PROTOCOLS = new Set(['tel:', 'mailto:']);
 
 /**
- * Validates external URLs to ensure only safe protocols are rendered in anchor hrefs.
- * Returns null if invalid or disallowed (e.g., javascript:, data:).
+ * Validates external web URLs to ensure only http/https protocols are rendered in anchor hrefs.
+ * Returns null for javascript:, data:, tel:, mailto:, or malformed URLs.
  */
 export function sanitizeExternalUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
-    if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+    if (!ALLOWED_WEB_PROTOCOLS.has(parsed.protocol)) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates phone/email action URLs (tel:/mailto: only).
+ * Kept separate from general web links so API sourceUrl/bookingUrl cannot smuggle tel:/mailto:.
+ */
+export function sanitizeContactUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (!ALLOWED_CONTACT_PROTOCOLS.has(parsed.protocol)) {
       return null;
     }
     return parsed.toString();
@@ -35,17 +56,9 @@ function buildPassengerSummary(plan: TripPlan): string {
   return parts.join(', ') || `${plan.travellers} traveller${plan.travellers === 1 ? '' : 's'}`;
 }
 
-function formatOriginLabel(plan: TripPlan): string {
-  return plan.originHub.trim() ? `${plan.origin} (${plan.originHub.trim()})` : plan.origin;
-}
-
-function formatDestLabel(plan: TripPlan): string {
-  return plan.destHub.trim() ? `${plan.dest} (${plan.destHub.trim()})` : plan.dest;
-}
-
 export function buildTrainHandoffs(plan: TripPlan): ProviderHandoff[] {
-  const originLabel = formatOriginLabel(plan);
-  const destLabel = formatDestLabel(plan);
+  const originLabel = plan.origin.trim();
+  const destLabel = plan.dest.trim();
   const passengerSummary = buildPassengerSummary(plan);
   const isBusOnlyClass =
     plan.preferredClass === 'bus_seater' || plan.preferredClass === 'bus_ac_sleeper';
@@ -77,12 +90,8 @@ export function buildTrainHandoffs(plan: TripPlan): ProviderHandoff[] {
 }
 
 export function buildBusHandoffs(plan: TripPlan): ProviderHandoff[] {
-  const originLabel = plan.originBusStop?.trim()
-    ? `${plan.origin} (${plan.originBusStop.trim()})`
-    : formatOriginLabel(plan);
-  const destLabel = plan.destBusStop?.trim()
-    ? `${plan.dest} (${plan.destBusStop.trim()})`
-    : formatDestLabel(plan);
+  const originLabel = plan.origin.trim();
+  const destLabel = plan.dest.trim();
   const passengerSummary = buildPassengerSummary(plan);
   const isTrainOnlyClass =
     plan.preferredClass === 'sleeper' ||
@@ -137,6 +146,12 @@ export function buildBusHandoffs(plan: TripPlan): ProviderHandoff[] {
 }
 
 export function buildStayHandoffs(plan: TripPlan): ProviderHandoff[] {
+  const sameDay = isSameDayTrip(plan.departureDate, plan.returnDate);
+  const nights = sameDay ? 0 : computeStayNights(plan.checkIn, plan.checkOut);
+  if (sameDay || nights === 0 || plan.rooms <= 0) {
+    return [];
+  }
+
   const dest = plan.dest.trim() || 'destination';
   const query = `${dest} hotels`;
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
@@ -182,7 +197,13 @@ export function buildStayHandoffs(plan: TripPlan): ProviderHandoff[] {
 
 export function buildLocalRideHandoffs(plan: TripPlan): ProviderHandoff[] {
   const dest = plan.dest.trim();
-  const originPoint = plan.destHub.trim() ? `${plan.destHub.trim()}, ${dest}` : dest;
+  const pinnedLabel = plan.destLocation?.label?.trim() || '';
+  // Prefer user's confirmed destination pin label or destination city name.
+  const primaryPickup = pinnedLabel || dest;
+  const originPoint =
+    primaryPickup && dest && !primaryPickup.toLowerCase().includes(dest.toLowerCase())
+      ? `${primaryPickup}, ${dest}`
+      : primaryPickup;
   const places = parsePlacesList(plan.places);
   const targets = places.length > 0 ? places : [];
 
@@ -257,11 +278,13 @@ export function buildFoodHandoffs(plan: TripPlan): ProviderHandoff[] {
   const prefTerm =
     plan.foodPreferences === 'veg'
       ? 'vegetarian '
-      : plan.foodPreferences === 'jain'
-        ? 'jain '
-        : plan.foodPreferences === 'vegan'
-          ? 'vegan '
-          : '';
+      : plan.foodPreferences === 'non_veg'
+        ? 'non-vegetarian '
+        : plan.foodPreferences === 'jain'
+          ? 'jain '
+          : plan.foodPreferences === 'vegan'
+            ? 'vegan '
+            : '';
   const query = `affordable ${prefTerm}restaurants in ${dest}`;
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 
@@ -284,7 +307,8 @@ export function buildFoodHandoffs(plan: TripPlan): ProviderHandoff[] {
     },
   ];
 
-  for (const place of places.slice(0, 3)) {
+  // Show all user-selected stops rather than silently truncating after 3.
+  for (const place of places) {
     const spotQuery = `affordable ${prefTerm}food near ${place} ${dest}`;
     handoffs.push({
       providerId: 'google_maps_food_place',

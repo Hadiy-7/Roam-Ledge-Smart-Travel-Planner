@@ -63,7 +63,7 @@ export function mapGeolocationError(code: number): {
       return {
         errorKind: 'denied',
         message:
-          'Location permission was denied. You can search manually, enter a station code, or choose a point on the map instead.',
+          'Location permission was denied. You can search manually or choose a point on the map instead.',
       };
     case 3:
       return {
@@ -99,7 +99,7 @@ export function requestCurrentLocationOnce(
       ok: false,
       errorKind: 'unsupported',
       message:
-        'This browser does not support location access. Use manual search, station code entry, or the map picker.',
+        'This browser does not support location access. Use manual search or the map picker.',
     });
   }
 
@@ -162,30 +162,30 @@ export function createConfirmedLocation(input: {
 }
 
 /**
- * Pure helper to swap origin and destination along with their station/hub, bus stops, and map pins.
+ * Pure helper to swap origin and destination along with their confirmed map pins.
+ * Legacy hub/bus-stop fields are swapped only when already present on an old object.
  */
 export function swapTripEndpoints<
   T extends Pick<
     TripPlan,
     | 'origin'
-    | 'originHub'
-    | 'originBusStop'
     | 'originLocation'
     | 'dest'
-    | 'destHub'
-    | 'destBusStop'
     | 'destLocation'
-  >,
+  > &
+    Partial<Pick<TripPlan, 'originHub' | 'originBusStop' | 'destHub' | 'destBusStop'>>,
 >(state: T): T {
+  const hasOriginHub = 'originHub' in state || 'destHub' in state;
+  const hasOriginBusStop = 'originBusStop' in state || 'destBusStop' in state;
   return {
     ...state,
     origin: state.dest,
-    originHub: state.destHub,
-    originBusStop: state.destBusStop,
+    ...(hasOriginHub ? { originHub: state.destHub } : {}),
+    ...(hasOriginBusStop ? { originBusStop: state.destBusStop } : {}),
     originLocation: state.destLocation ?? null,
     dest: state.origin,
-    destHub: state.originHub,
-    destBusStop: state.originBusStop,
+    ...(hasOriginHub ? { destHub: state.originHub } : {}),
+    ...(hasOriginBusStop ? { destBusStop: state.originBusStop } : {}),
     destLocation: state.originLocation ?? null,
   };
 }

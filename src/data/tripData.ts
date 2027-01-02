@@ -4,7 +4,8 @@ import type {
   FoodPreference,
   TransportClassPreference,
   TripPlan,
-} from '../types/travel';
+} from '../types/travel.ts';
+import { isSameDayTrip, parseRoomsInput } from '../utils/tripDates.ts';
 
 export const DEFAULT_PLANS: TripPlan[] = [];
 
@@ -43,19 +44,29 @@ export const FOOD_PREFERENCE_LABELS: Record<FoodPreference, string> = {
   vegan: 'Vegan',
 };
 
-export function getDefaultDates(offsetStartDays = 7, nights = 2): {
+export function formatLocalIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function getDefaultDates(
+  offsetStartDays = 7,
+  nights = 2,
+  baseDate: Date = new Date()
+): {
   departureDate: string;
   returnDate: string;
   checkIn: string;
   checkOut: string;
 } {
-  const start = new Date();
+  const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
   start.setDate(start.getDate() + offsetStartDays);
-  const end = new Date(start);
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate());
   end.setDate(end.getDate() + Math.max(1, nights));
-  const fmt = (d: Date) => d.toISOString().slice(0, 10);
-  const dep = fmt(start);
-  const ret = fmt(end);
+  const dep = formatLocalIsoDate(start);
+  const ret = formatLocalIsoDate(end);
   return {
     departureDate: dep,
     returnDate: ret,
@@ -97,21 +108,38 @@ export function normalizeTripPlan(raw: Partial<TripPlan> & { id: string }): Trip
   const computedTravellers = Math.max(1, Math.min(20, adults + children + seniors));
   const departureDate = raw.departureDate || defaults.departureDate;
   const returnDate = raw.returnDate && raw.returnDate >= departureDate ? raw.returnDate : departureDate;
-  const checkIn = raw.checkIn || departureDate;
-  const checkOut = raw.checkOut && raw.checkOut >= checkIn ? raw.checkOut : returnDate >= checkIn ? returnDate : checkIn;
+  const sameDay = isSameDayTrip(departureDate, returnDate);
+  const checkIn = sameDay ? '' : (raw.checkIn || departureDate);
+  const checkOut = sameDay
+    ? ''
+    : raw.checkOut && raw.checkOut >= checkIn
+      ? raw.checkOut
+      : returnDate >= checkIn
+        ? returnDate
+        : checkIn;
+  const rooms = sameDay
+    ? 0
+    : parseRoomsInput(raw.rooms, Math.ceil(computedTravellers / 2));
   const dest = (raw.dest || '').trim();
   const migratedBudget = migrateLegacyBudget(raw);
+
+  const legacyOriginHub = typeof raw.originHub === 'string' && raw.originHub.trim() ? raw.originHub.trim() : undefined;
+  const legacyOriginBusStop =
+    typeof raw.originBusStop === 'string' && raw.originBusStop.trim() ? raw.originBusStop.trim() : undefined;
+  const legacyDestHub = typeof raw.destHub === 'string' && raw.destHub.trim() ? raw.destHub.trim() : undefined;
+  const legacyDestBusStop =
+    typeof raw.destBusStop === 'string' && raw.destBusStop.trim() ? raw.destBusStop.trim() : undefined;
 
   return {
     id: raw.id,
     name: raw.name || (dest ? `${dest} Trip` : 'Trip Plan'),
     origin: (raw.origin || '').trim(),
-    originHub: (raw.originHub || '').trim(),
-    originBusStop: (raw.originBusStop || '').trim(),
+    ...(legacyOriginHub !== undefined ? { originHub: legacyOriginHub } : {}),
+    ...(legacyOriginBusStop !== undefined ? { originBusStop: legacyOriginBusStop } : {}),
     originLocation: raw.originLocation ?? null,
     dest,
-    destHub: (raw.destHub || '').trim(),
-    destBusStop: (raw.destBusStop || '').trim(),
+    ...(legacyDestHub !== undefined ? { destHub: legacyDestHub } : {}),
+    ...(legacyDestBusStop !== undefined ? { destBusStop: legacyDestBusStop } : {}),
     destLocation: raw.destLocation ?? null,
     departureDate,
     departureTime: raw.departureTime || '21:00',
@@ -124,7 +152,7 @@ export function normalizeTripPlan(raw: Partial<TripPlan> & { id: string }): Trip
     checkIn,
     checkOut,
     guests: Math.max(1, Math.min(20, Number(raw.guests) || computedTravellers)),
-    rooms: Math.max(1, Math.min(10, Number(raw.rooms) || Math.ceil(computedTravellers / 2))),
+    rooms,
     places: raw.places || '',
     budget: migratedBudget.budget,
     budgetIsUserSet: migratedBudget.budgetIsUserSet,

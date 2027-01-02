@@ -12,6 +12,11 @@ export interface ReverseGeocodeResponse {
   message: string;
 }
 
+export interface GeoAdapterOptions {
+  fetchImpl?: typeof fetch;
+  nowMs?: () => number;
+}
+
 interface AddressComponent {
   long_name: string;
   short_name: string;
@@ -30,20 +35,119 @@ interface GeocodeApiPayload {
   results?: GeocodeResultItem[];
 }
 
+interface GeoCacheEntry {
+  value: ReverseGeocodeResponse;
+  expiresAt: number;
+}
+
+export const GEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const GEO_CACHE_MAX_ENTRIES = 250;
+export const GEO_MAX_RESPONSE_BYTES = 256 * 1024; // 256 KB
+
+const geoCache = new Map<string, GeoCacheEntry>();
+const inFlightGeo = new Map<string, Promise<ReverseGeocodeResponse>>();
+
+export function clearGeoCache(): void {
+  geoCache.clear();
+  inFlightGeo.clear();
+}
+
+export function getGeoCacheSize(): number {
+  return geoCache.size;
+}
+
+export function makeGeoCacheKey(lat: number, lng: number): string {
+  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+function getCachedGeo(key: string, nowMs: number): ReverseGeocodeResponse | null {
+  const hit = geoCache.get(key);
+  if (!hit) return null;
+  if (nowMs >= hit.expiresAt) {
+    geoCache.delete(key);
+    return null;
+  }
+  // Refresh LRU order
+  geoCache.delete(key);
+  geoCache.set(key, hit);
+  return hit.value;
+}
+
+function setCachedGeo(key: string, value: ReverseGeocodeResponse, nowMs: number): void {
+  if (geoCache.size >= GEO_CACHE_MAX_ENTRIES) {
+    const oldestKey = geoCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      geoCache.delete(oldestKey);
+    }
+  }
+  geoCache.set(key, { value, expiresAt: nowMs + GEO_CACHE_TTL_MS });
+}
+
 function pickComponent(components: AddressComponent[] | undefined, type: string): string | null {
   if (!Array.isArray(components)) return null;
   const hit = components.find((c) => Array.isArray(c.types) && c.types.includes(type));
   return hit?.long_name || null;
 }
 
+/**
+ * Reads the server-only Google Maps Geocoding API key.
+ * Intentionally does NOT fall back to browser-exposed VITE_GOOGLE_MAPS_API_KEY.
+ */
 export function readMapsServerKey(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.GOOGLE_MAPS_API_KEY || env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+  return (env.GOOGLE_MAPS_API_KEY || '').trim();
+}
+
+export function parseStrictLatLng(
+  rawLat: string | null | undefined,
+  rawLng: string | null | undefined
+): { ok: true; lat: number; lng: number } | { ok: false; message: string } {
+  if (
+    typeof rawLat !== 'string' ||
+    typeof rawLng !== 'string' ||
+    rawLat.trim() === '' ||
+    rawLng.trim() === ''
+  ) {
+    return {
+      ok: false,
+      message: 'Both lat and lng query parameters are required.',
+    };
+  }
+  const lat = Number(rawLat.trim());
+  const lng = Number(rawLng.trim());
+  if (!isValidLatLng(lat, lng)) {
+    return {
+      ok: false,
+      message: 'Invalid latitude or longitude coordinates.',
+    };
+  }
+  return { ok: true, lat, lng };
+}
+
+async function readBoundedJson(res: Response, maxBytes: number): Promise<GeocodeApiPayload | null> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    return null;
+  }
+  const contentLength = Number(res.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    return null;
+  }
+  const text = await res.text();
+  if (text.length > maxBytes) {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as GeocodeApiPayload;
+  } catch {
+    return null;
+  }
 }
 
 export async function reverseGeocodeServer(
   lat: number,
   lng: number,
-  apiKey: string = readMapsServerKey()
+  apiKey: string = readMapsServerKey(),
+  options: GeoAdapterOptions = {}
 ): Promise<ReverseGeocodeResponse> {
   if (!isValidLatLng(lat, lng)) {
     return {
@@ -59,7 +163,8 @@ export async function reverseGeocodeServer(
     };
   }
 
-  if (!apiKey) {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
     return {
       state: 'not_configured',
       label: null,
@@ -74,14 +179,30 @@ export async function reverseGeocodeServer(
     };
   }
 
+  const nowMs = options.nowMs ? options.nowMs() : Date.now();
+  const cacheKey = makeGeoCacheKey(lat, lng);
+  const cached = getCachedGeo(cacheKey, nowMs);
+  if (cached) {
+    return { ...cached, lat, lng };
+  }
+
+  const pending = inFlightGeo.get(cacheKey);
+  if (pending) {
+    const shared = await pending;
+    return { ...shared, lat, lng };
+  }
+
   const params = new URLSearchParams({
     latlng: `${lat.toFixed(6)},${lng.toFixed(6)}`,
-    key: apiKey,
+    key: cleanKey,
     language: 'en',
   });
 
+  const fetchImpl = options.fetchImpl || fetch;
+
+  const reqPromise = (async (): Promise<ReverseGeocodeResponse> => {
   try {
-    const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`, {
+    const res = await fetchImpl(`https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(7000),
     });
@@ -114,7 +235,20 @@ export async function reverseGeocodeServer(
       };
     }
 
-    const payload = (await res.json()) as GeocodeApiPayload;
+    const payload = await readBoundedJson(res, GEO_MAX_RESPONSE_BYTES);
+    if (!payload) {
+      return {
+        state: 'error',
+        label: null,
+        formattedAddress: null,
+        locality: null,
+        adminArea: null,
+        placeId: null,
+        lat,
+        lng,
+        message: 'Reverse geocoding returned an invalid response. Enter a place name manually.',
+      };
+    }
 
     if (payload.status === 'OVER_QUERY_LIMIT' || payload.status === 'OVER_DAILY_LIMIT') {
       return {
@@ -131,7 +265,7 @@ export async function reverseGeocodeServer(
     }
 
     if (payload.status === 'ZERO_RESULTS' || !payload.results?.length) {
-      return {
+      const zeroRes: ReverseGeocodeResponse = {
         state: 'zero_results',
         label: null,
         formattedAddress: null,
@@ -142,6 +276,8 @@ export async function reverseGeocodeServer(
         lng,
         message: 'No address found for this pin. Enter a place name manually or move the pin.',
       };
+      setCachedGeo(cacheKey, zeroRes, nowMs);
+      return zeroRes;
     }
 
     if (payload.status !== 'OK') {
@@ -168,7 +304,7 @@ export async function reverseGeocodeServer(
     const formattedAddress = first.formatted_address || null;
     const label = locality || formattedAddress || null;
 
-    return {
+    const okRes: ReverseGeocodeResponse = {
       state: 'ok',
       label,
       formattedAddress,
@@ -179,6 +315,8 @@ export async function reverseGeocodeServer(
       lng,
       message: formattedAddress ? 'Address loaded from Google Maps Geocoding.' : 'Location resolved.',
     };
+    setCachedGeo(cacheKey, okRes, nowMs);
+    return okRes;
   } catch {
     return {
       state: 'error',
@@ -191,5 +329,11 @@ export async function reverseGeocodeServer(
       lng,
       message: 'Could not reach reverse geocoding right now. You can enter a place name manually.',
     };
+  } finally {
+    inFlightGeo.delete(cacheKey);
   }
+  })();
+
+  inFlightGeo.set(cacheKey, reqPromise);
+  return reqPromise;
 }
